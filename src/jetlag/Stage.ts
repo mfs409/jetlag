@@ -1,3 +1,4 @@
+import { flushPendingResizes } from "./Components/RigidBody";
 import { Scene } from "./Entities/Scene";
 import { ParallaxSystem } from "./Services/Parallax";
 import { GestureDevice } from "./Devices/Gesture";
@@ -253,6 +254,7 @@ export class Stage {
    */
   public renderOverlay(elapsedMs: number) {
     if (!this.overlay) return;
+    flushPendingResizes();
     this.overlay.physics!.world.Step(elapsedMs / 1000, { velocityIterations: 8, positionIterations: 3 });
     this.overlay.timer.advance(elapsedMs);
     // NB:  The timer might cancel the overlay (or even switch to a new stage),
@@ -298,6 +300,7 @@ export class Stage {
     this.tilt.handleTilt();
 
     // Advance the physics world
+    flushPendingResizes();
     this.world.physics!.world.Step(elapsedMs / 1000, { velocityIterations: 8, positionIterations: 3 })
 
     // Run any pending world events, and clear one-time events
@@ -330,6 +333,7 @@ export class Stage {
     // If we've got an overlay, don't draw the HUD
     if (this.overlay) return;
 
+    flushPendingResizes();
     this.hud.physics!.world.Step(elapsedMs / 1000, { velocityIterations: 8, positionIterations: 3 });
     this.hud.runRendertimeEvents(elapsedMs);
     this.hud.timer.advance(elapsedMs);

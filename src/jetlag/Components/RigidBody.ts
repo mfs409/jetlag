@@ -1,4 +1,4 @@
-import { b2Body, b2BodyType, b2CircleShape, b2DistanceJoint, b2DistanceJointDef, b2Fixture, b2LinearStiffness, b2PolygonShape, b2RevoluteJointDef, b2Transform, b2Vec2, b2WeldJointDef } from "@box2d/core";
+import { b2Body, b2BodyType, b2CircleShape, b2DistanceJoint, b2DistanceJointDef, b2Fixture, b2LinearStiffness, b2PolygonShape, b2RevoluteJointDef, b2Shape, b2Transform, b2Vec2, b2WeldJointDef } from "@box2d/core";
 import { stage } from "../Stage";
 import { DebugSprite } from "../Services/ImageLibrary";
 import { Actor, actorFromBody } from "../Entities/Actor";
@@ -56,6 +56,20 @@ export interface PhysicsCfg {
   kinematic?: boolean;
   /** Should the actor rotate based on its direction of movement? */
   rotateByDirection?: boolean;
+}
+
+/** Bodies whose fixture has to be rebuilt, because `resize()` was called on them since the last physics step */
+const pendingRebuilds = new Set<RigidBodyBase>();
+
+/**
+ * Rebuild the fixture of every body that was resized since the last step.  The
+ * Stage calls this right before it steps a physics world.
+ *
+ * @internal
+ */
+export function flushPendingResizes() {
+  pendingRebuilds.forEach(b => b.rebuildFixture());
+  pendingRebuilds.clear();
 }
 
 /**
@@ -376,6 +390,31 @@ abstract class RigidBodyBase {
     this.setPhysics({ density: oldFix.GetDensity(), elasticity: oldFix.GetRestitution(), friction: oldFix.GetFriction() });
     if (oldFix.IsSensor()) this.collisionsEnabled = false;
     this.body.DestroyFixture(oldFix);
+  }
+
+  /** The product of the scales from `resize()` calls that haven't reached the fixture yet */
+  protected pendingScale = 1;
+
+  /** Make the shape that matches this body's current size (and `pendingScale`) */
+  protected abstract makeShape(): b2Shape;
+
+  /** Note that `resize()` was called: the size has changed, but the fixture is rebuilt once, before the next step */
+  protected queueRebuild(scale: number) {
+    this.pendingScale *= scale;
+    pendingRebuilds.add(this);
+  }
+
+  /**
+   * Replace the fixture with one that matches the current size, if the net scale isn't 1
+   *
+   * @internal
+   */
+  public rebuildFixture() {
+    if (Math.abs(this.pendingScale - 1) < 1e-9) { this.pendingScale = 1; return; }
+    let oldFix = this.mainFixture;
+    this.mainFixture = this.body.CreateFixture({ shape: this.makeShape() });
+    this.pendingScale = 1;
+    this.finishResize(oldFix);
   }
 
   /**
@@ -783,21 +822,17 @@ export class CircleBody extends RigidBodyBase {
    *              means "grow", fraction means "shrink".
    */
   public resize(scale: number) {
-    // Get the current fixture, so we can preserve sensor state,
-    // density/elasticity/friction, and vertices when we make a new fixture
-    let oldFix = this.mainFixture;
-
-    // Update dimensions
     this.radius *= scale;
     this.w *= scale;
     this.h *= scale;
+    this.queueRebuild(scale);
+  }
 
-    // make a new circle body
+  /** Make the shape for this body's current size */
+  protected makeShape() {
     let shape = new b2CircleShape();
     shape.m_radius = this.radius;
-    this.mainFixture = this.body.CreateFixture({ shape });
-
-    this.finishResize(oldFix);
+    return shape;
   }
 };
 
@@ -839,21 +874,17 @@ export class BoxBody extends RigidBodyBase {
    *              means "grow", fraction means "shrink".
    */
   public resize(scale: number) {
-    // Get the current fixture, so we can preserve sensor state,
-    // density/elasticity/friction, and vertices when we make a new fixture
-    let oldFix = this.mainFixture;
-
-    // Update dimensions
     this.radius *= scale;
     this.w *= scale;
     this.h *= scale;
+    this.queueRebuild(scale);
+  }
 
-    // make a new box body
+  /** Make the shape for this body's current size */
+  protected makeShape() {
     let shape = new b2PolygonShape();
     shape.SetAsBox(this.w / 2, this.h / 2);
-    this.mainFixture = this.body.CreateFixture({ shape });
-
-    this.finishResize(oldFix);
+    return shape;
   }
 };
 
@@ -915,26 +946,20 @@ export class PolygonBody extends RigidBodyBase {
    *              means "grow", fraction means "shrink".
    */
   public resize(scale: number) {
-    // Get the current fixture, so we can preserve sensor state,
-    // density/elasticity/friction, and vertices when we make a new fixture
-    let oldFix = this.mainFixture;
-
-    // we need to manually scale all the vertices, based on the old verts
-    let ps = oldFix.GetShape() as b2PolygonShape;
-    let vertArray = ps.m_vertices.map(v => new b2Vec2(v.x * scale, v.y * scale));
-    this.vertArray = vertArray;
-
-    // Update dimensions
+    this.vertArray = this.vertArray.map(v => new b2Vec2(v.x * scale, v.y * scale));
     this.radius *= scale;
     this.w *= scale;
     this.h *= scale;
+    this.queueRebuild(scale);
+  }
 
-    // Make a new polygon body
+  /** Make the shape for this body's current size */
+  protected makeShape() {
+    // Scale the vertices of the fixture's current shape by everything that is pending
+    let ps = this.mainFixture.GetShape() as b2PolygonShape;
     let shape = new b2PolygonShape();
-    shape.Set(vertArray);
-    this.mainFixture = this.body.CreateFixture({ shape });
-
-    this.finishResize(oldFix);
+    shape.Set(ps.m_vertices.map(v => new b2Vec2(v.x * this.pendingScale, v.y * this.pendingScale)));
+    return shape;
   }
 };
 
