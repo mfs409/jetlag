@@ -1,6 +1,6 @@
 {
     "name": "jetlag2d",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "description": "A 2D Game Framework for web and mobile, using PIXI.js and Box2D",
     "scripts": {
         "start": "node cli/main.mjs serve",
