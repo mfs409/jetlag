@@ -1,6 +1,6 @@
 import { Application, Container, Graphics, ParticleContainer, Sprite as PixiSprite, Text as PixiText, Filter, ColorSource, } from "pixi.js";
 import { stage } from "../Stage";
-import { AppearanceComponent, FilledBox, FilledCircle, FilledPolygon, FilledRoundedBox, MAX_Z_INDEX, MIN_Z_INDEX, ParticleComponent, TextSprite, ZIndex, } from "../Components/Appearance";
+import { AppearanceComponent, FilledBox, FilledCircle, FilledPolygon, FilledRoundedBox, JLRect, MAX_Z_INDEX, MIN_Z_INDEX, ParticleComponent, TextSprite, ZIndex, } from "../Components/Appearance";
 import { RigidBodyComponent, BoxBody, CircleBody, PolygonBody } from "../Components/RigidBody";
 import { CameraService } from "../Services/Camera";
 import { Sprite } from "../Services/ImageLibrary";
@@ -9,6 +9,44 @@ import { FilterComponent } from "../Components/FilterComponent"
 
 /** The location of a sprite */
 export enum SpriteLocation { WORLD, HUD, OVERLAY, BACKGROUND, FOREGROUND };
+
+/** How a sprite sits with respect to a clip rectangle */
+enum Where { INSIDE, CROSSING, OUTSIDE }
+
+/** A clip rectangle, in screen pixels */
+type PixelRect = { x: number, y: number, w: number, h: number };
+
+/** The smallest axis-aligned box, in screen pixels, that holds a sprite */
+type PixelBounds = { minX: number, minY: number, maxX: number, maxY: number };
+
+/** A container whose mask is a rectangle, used to clip the sprites inside it */
+class ClipGroup {
+  /** The container that holds the clipped sprites (and the mask itself) */
+  readonly container = new Container();
+
+  /** The rectangle that is the mask */
+  private readonly mask = new Graphics();
+
+  /** The rectangle that the mask currently covers */
+  public rect: PixelRect = { x: 0, y: 0, w: 0, h: 0 };
+
+  /** Make the group's mask cover a rectangle */
+  public cover(rect: PixelRect) {
+    this.rect = rect;
+    this.mask.clear().rect(rect.x, rect.y, rect.w, rect.h).fill(0xffffff);
+    this.container.addChild(this.mask);
+    this.container.mask = this.mask;
+  }
+
+  /** Does the group's mask cover exactly this rectangle? */
+  public covers(rect: PixelRect) {
+    let r = this.rect;
+    return r.x === rect.x && r.y === rect.y && r.w === rect.w && r.h === rect.h;
+  }
+
+  /** Forget the sprites (and the mask) so that the group can be reused */
+  public empty() { this.container.removeChildren(); }
+}
 
 /**
  * FilterableContainer holds a container of renderable Pixi objects and a
@@ -21,6 +59,19 @@ class FilterableContainer {
   /** A set of filters that may be applied to the container */
   private filters: FilterComponent[] = [];
 
+  /** Clip groups made so far; the first `clipsUsed` are in use this frame */
+  private clipGroups: ClipGroup[] = [];
+
+  /** How many of `clipGroups` have been used since the last clear */
+  private clipsUsed = 0;
+
+  /**
+   * The clip group that the most recently added sprite went into, or
+   * undefined if that sprite was not clipped.  Consecutive sprites with the
+   * same clip share a group, so the order of drawing never changes.
+   */
+  private openGroup?: ClipGroup;
+
   /**
    * Add a filter to this container
    *
@@ -32,6 +83,60 @@ class FilterableContainer {
   public clearForRendering() {
     this.container.removeChildren();
     this.container.filters = [];
+    for (let g of this.clipGroups) g.empty();
+    this.clipsUsed = 0;
+    this.openGroup = undefined;
+  }
+
+  /**
+   * Add a sprite on top of what is already in the container
+   *
+   * A sprite that is entirely outside the clip rectangle is not drawn at all.
+   * One that is entirely inside it needs no mask, so it is drawn like any
+   * other sprite.  Only a sprite that crosses the edge of the rectangle goes
+   * through a mask, which is much more work for the graphics hardware.
+   *
+   * @param graphic The sprite to add
+   * @param clip    If given, only the part of the sprite inside this
+   *                rectangle is drawn
+   */
+  public add(graphic: Graphics | PixiSprite | PixiText | ParticleContainer, clip?: PixelRect) {
+    if (clip) {
+      // A particle container's bounds are not worth asking for, and it is rarely clipped, so it is
+      // always treated as crossing the edge: it goes through the mask, even if it is entirely inside
+      let where = graphic instanceof ParticleContainer ? Where.CROSSING : this.whereIs(graphic.getBounds(), clip);
+      if (where === Where.OUTSIDE) return;
+      if (where === Where.CROSSING) {
+        if (!this.openGroup || !this.openGroup.covers(clip)) {
+          if (this.clipsUsed === this.clipGroups.length) this.clipGroups.push(new ClipGroup());
+          this.openGroup = this.clipGroups[this.clipsUsed++];
+          this.openGroup.cover(clip);
+          this.container.addChild(this.openGroup.container);
+        }
+        this.openGroup.container.addChild(graphic);
+        return;
+      }
+      // Inside: keep the drawing order by joining the open group, if it has
+      // this same clip (the mask can't hurt a sprite that is inside it)
+      if (this.openGroup && this.openGroup.covers(clip)) {
+        this.openGroup.container.addChild(graphic);
+        return;
+      }
+    }
+    this.openGroup = undefined;
+    this.container.addChild(graphic);
+  }
+
+  /**
+   * Work out how a sprite sits with respect to a rectangle
+   *
+   * @param b     The sprite's bounds on the screen, in pixels
+   * @param clip  The rectangle, in screen pixels
+   */
+  private whereIs(b: PixelBounds, clip: PixelRect) {
+    if (b.maxX <= clip.x || b.minX >= clip.x + clip.w || b.maxY <= clip.y || b.minY >= clip.y + clip.h) return Where.OUTSIDE;
+    if (b.minX >= clip.x && b.maxX <= clip.x + clip.w && b.minY >= clip.y && b.maxY <= clip.y + clip.h) return Where.INSIDE;
+    return Where.CROSSING;
   }
 
   /**
@@ -101,9 +206,11 @@ class FilterableContainerSet {
    *
    * @param asset The Pixi Graphic/Sprite to add to the container
    * @param z     The Z index of the graphic to add
+   * @param clip  If given, only the part of the graphic inside this rectangle
+   *              (in screen pixels) is drawn
    */
-  public addChild(graphic: Graphics | PixiSprite | PixiText | ParticleContainer, z: ZIndex) {
-    this.zContainers[z - MIN_Z_INDEX].container.addChild(graphic);
+  public addChild(graphic: Graphics | PixiSprite | PixiText | ParticleContainer, z: ZIndex, clip?: PixelRect) {
+    this.zContainers[z - MIN_Z_INDEX].add(graphic, clip);
   }
 
   /**
@@ -467,13 +574,35 @@ export class RendererDevice {
    * @param child     The Pixi object to add
    * @param z         The Z index at which to add it
    * @param location  Where is this being drawn (WORLD, OVERLAY, or HUD)?
+   * @param clip      If given, only the part of the child inside this
+   *                  rectangle, in screen pixels, is drawn
    */
-  private addToLocation(child: Graphics | PixiSprite | PixiText | ParticleContainer, z: ZIndex, location: SpriteLocation) {
+  private addToLocation(child: Graphics | PixiSprite | PixiText | ParticleContainer, z: ZIndex, location: SpriteLocation, clip?: PixelRect) {
     switch (location) {
-      case SpriteLocation.WORLD: this.worldContainers.addChild(child, z); break;
-      case SpriteLocation.OVERLAY: this.overlayContainers.addChild(child, z); break;
-      case SpriteLocation.HUD: this.hudContainers.addChild(child, z); break;
+      case SpriteLocation.WORLD: this.worldContainers.addChild(child, z, clip); break;
+      case SpriteLocation.OVERLAY: this.overlayContainers.addChild(child, z, clip); break;
+      case SpriteLocation.HUD: this.hudContainers.addChild(child, z, clip); break;
     }
+  }
+
+  /**
+   * Turn a clip rectangle from meters into whole screen pixels, the same way
+   * that positions are turned from meters into pixels.  The result is rounded
+   * outward to whole pixels, because a clip has hard edges.
+   *
+   * @param clip    The rectangle, in meters, or undefined for "no clip"
+   * @param camera  The camera (and by extension, the world)
+   *
+   * @returns The rectangle in pixels, or undefined if there is no clip
+   */
+  private clipInPixels(clip: JLRect | undefined, camera: CameraService): PixelRect | undefined {
+    if (!clip) return undefined;
+    let s = camera.scale;
+    let left = Math.floor(s * (clip.x - camera.getLeft()));
+    let top = Math.floor(s * (clip.y - camera.getTop()));
+    let right = Math.ceil(s * (clip.x + clip.width - camera.getLeft()));
+    let bottom = Math.ceil(s * (clip.y + clip.height - camera.getTop()));
+    return { x: left, y: top, w: right - left, h: bottom - top };
   }
 
   /**
@@ -578,7 +707,7 @@ export class RendererDevice {
     else {
       throw "Error: unrecognized FilledSprite?"
     }
-    this.addToLocation(graphic, z, location);
+    this.addToLocation(graphic, z, location, this.clipInPixels(appearance.clip, camera));
 
     // Debug render?
     if (this.debug != undefined)
@@ -620,7 +749,7 @@ export class RendererDevice {
     appearance.container.scale.set(s);
     appearance.container.rotation = body.rotation;
 
-    this.addToLocation(appearance.container, z, location);
+    this.addToLocation(appearance.container, z, location, this.clipInPixels(appearance.clip, camera));
   }
 
   /**
@@ -647,7 +776,7 @@ export class RendererDevice {
     sprite.sprite.width = s * appearance.width;
     sprite.sprite.height = s * appearance.height;
     sprite.sprite.rotation = body.rotation;
-    this.addToLocation(sprite.sprite, z, location);
+    this.addToLocation(sprite.sprite, z, location, this.clipInPixels(appearance.clip, camera));
 
     // Debug render?
     if (this.debug != undefined)
@@ -888,7 +1017,7 @@ export class RendererDevice {
     text.text.text.position.x = x;
     text.text.text.position.y = y;
     text.text.text.rotation = body.rotation;
-    this.addToLocation(text.text.text, z, location);
+    this.addToLocation(text.text.text, z, location, this.clipInPixels(text.clip, camera));
 
     // Draw a debug box around the text?
     if (this.debug != undefined) {
