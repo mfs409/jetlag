@@ -18,6 +18,21 @@ export type JLOffset = {
   dy: number
 };
 
+/**
+ * A rectangle, in meters.  `x` and `y` are its top-left corner (y increases
+ * downward).
+ */
+export type JLRect = {
+  /** Distance from the left edge of the world to the left of the rectangle */
+  x: number,
+  /** Distance from the top of the world to the top of the rectangle */
+  y: number,
+  /** How wide, in meters */
+  width: number,
+  /** How tall, in meters */
+  height: number
+};
+
 /** A location in the world, in meters */
 export type JLPoint = {
   /** Distance from the left edge of the world */
@@ -144,6 +159,13 @@ export class TextSprite {
   offset: JLOffset;
 
   /**
+   * An optional clip rectangle.  Only the part of this component that is inside
+   * the rectangle is drawn.  The rectangle is in meters.  It can be shared
+   * among Appearances.
+   */
+  clip?: JLRect;
+
+  /**
    * Build some text that can be rendered
    *
    * @param cfg.center      Should the text be centered at the rigid body's
@@ -158,16 +180,18 @@ export class TextSprite {
    * @param cfg.strokeColor The color of the text outline (optional)
    * @param cfg.lineHeight  Line height, as a multiple of font size (optional,
    *                        default 1.25)
-   * @param cfg.wrapWidth   If provided, the text word-wraps onto multiple
-   *                        lines so that it stays within this many meters of
-   *                        width (optional).  Lines are centered if `center`
-   *                        is true, and left-aligned otherwise.
+   * @param cfg.wrapWidth   If provided, the text word-wraps onto multiple lines
+   *                        so that it stays within this many meters of width
+   *                        (optional).  Lines are centered if `center` is true,
+   *                        and left-aligned otherwise.
+   * @param cfg.clip        An optional rectangle, in meters, to clip the
+   *                        drawing to
    * @param cfg.offset      An offset between the component's center and its
    *                        RigidBody's center (optional)
    * @param producer        A function that creates the text to display, or a
    *                        String
    */
-  constructor(cfg: { center: boolean, face: string, color: string, size: number, z?: ZIndex, strokeWidth?: number, strokeColor?: string, lineHeight?: number, wrapWidth?: number, offset?: JLOffset }, public producer: string | ((a: Actor) => string)) {
+  constructor(cfg: { center: boolean, face: string, color: string, size: number, z?: ZIndex, strokeWidth?: number, strokeColor?: string, lineHeight?: number, wrapWidth?: number, offset?: JLOffset, clip?: JLRect }, public producer: string | ((a: Actor) => string)) {
     this.center = cfg.center;
     this._face = cfg.face;
     this._color = cfg.color;
@@ -191,6 +215,7 @@ export class TextSprite {
     this.width = this.text.text.width;
     this.height = this.text.text.height;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
+    this.clip = cfg.clip;
   }
 
   /** The `fontScaling` that the current style was built with */
@@ -311,17 +336,24 @@ export class ImageSprite {
   offset: JLOffset;
 
   /**
+   * An optional clip rectangle.  Only the part of this component that is inside
+   * the rectangle is drawn.  The rectangle is in meters.  It can be shared
+   * among Appearances.
+   */
+  clip?: JLRect;
+
+  /**
    * Build an image that can be rendered
    *
    * @param cfg.width  The width of the image, in meters
    * @param cfg.height The height of the image, in meters
-   * @param cfg.img    The name of the file to use as the image, or a
-   *                   PixiSprite
+   * @param cfg.img    The name of the file to use as the image, or a PixiSprite
    * @param cfg.z      An optional z index in the range [-4,4]
+   * @param cfg.clip   An optional rectangle, in meters, to clip the drawing to
    * @param cfg.offset An offset between the component's center and its
    *                   RigidBody's center (optional)
    */
-  constructor(cfg: { width: number, height: number, img: string | PixiSprite, z?: ZIndex, offset?: JLOffset }) {
+  constructor(cfg: { width: number, height: number, img: string | PixiSprite, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     this.width = cfg.width;
     this.height = cfg.height;
     this.z = cfg.z ? cfg.z : 0;
@@ -334,6 +366,7 @@ export class ImageSprite {
       this.image = new Sprite("", cfg.img);
     }
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
+    this.clip = cfg.clip;
   }
 
   /**
@@ -536,6 +569,13 @@ export class AnimatedSprite implements IStateObserver {
   offset: JLOffset;
 
   /**
+   * An optional clip rectangle.  Only the part of this component that is inside
+   * the rectangle is drawn.  The rectangle is in meters.  It can be shared
+   * among Appearances.
+   */
+  clip?: JLRect;
+
+  /**
    * Optional callback that runs whenever the active frame changes.  Receives
    * the new frame's 0-based index within the current AnimationSequence, and the
    * AnimationState that sequence corresponds to.
@@ -571,10 +611,12 @@ export class AnimatedSprite implements IStateObserver {
    * @param cfg.z          An optional z index in the range [-4,4]
    * @param cfg.remap      A map that indicates when an animation for one state
    *                       should be re-used for another state.
+   * @param cfg.clip       An optional rectangle, in meters, to clip the drawing
+   *                       to
    * @param cfg.offset     An offset between the component's center and its
    *                       RigidBody's center (optional)
    */
-  constructor(cfg: { width: number, height: number, animations: Map<AnimationState, AnimationSequence>, z?: ZIndex, remap?: Map<AnimationState, AnimationState>, offset?: JLOffset }) {
+  constructor(cfg: { width: number, height: number, animations: Map<AnimationState, AnimationSequence>, z?: ZIndex, remap?: Map<AnimationState, AnimationState>, offset?: JLOffset, clip?: JLRect }) {
     this.width = cfg.width;
     this.height = cfg.height;
     this.z = cfg.z ? cfg.z : 0;
@@ -594,6 +636,7 @@ export class AnimatedSprite implements IStateObserver {
 
     this.current_ani = this.animations.get(AnimationState.IDLE_E)!;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
+    this.clip = cfg.clip;
   }
 
   /** Restart the current animation */
@@ -812,22 +855,31 @@ export class VideoSprite {
   offset: JLOffset;
 
   /**
+   * An optional clip rectangle.  Only the part of this component that is inside
+   * the rectangle is drawn.  The rectangle is in meters.  It can be shared
+   * among Appearances.
+   */
+  clip?: JLRect;
+
+  /**
    * Build a VideoSprite
    *
    * @param cfg.width  The width of the image, in meters
    * @param cfg.height The height of the image, in meters
    * @param cfg.vid    The name of the video file to use
    * @param cfg.z      An optional z index in the range [-4,4]
+   * @param cfg.clip   An optional rectangle, in meters, to clip the drawing to
    * @param cfg.offset An offset between the component's center and its
    *                   RigidBody's center (optional)
    */
-  constructor(cfg: { width: number, height: number, vid: string, z?: ZIndex, offset?: JLOffset }) {
+  constructor(cfg: { width: number, height: number, vid: string, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     this.width = cfg.width;
     this.height = cfg.height;
     this.z = cfg.z ? cfg.z : 0;
     this.src = cfg.vid;
     this.sprite = stage.imageLibrary.getVideo(this.src);
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
+    this.clip = cfg.clip;
   }
 
   /**
@@ -945,6 +997,13 @@ export class FilledBox {
   offset: JLOffset;
 
   /**
+   * An optional clip rectangle.  Only the part of this component that is inside
+   * the rectangle is drawn.  The rectangle is in meters.  It can be shared
+   * among Appearances.
+   */
+  clip?: JLRect;
+
+  /**
    * Build a FilledBox
    *
    * @param cfg.width      Width of the box 
@@ -953,10 +1012,12 @@ export class FilledBox {
    * @param cfg.lineColor  Optional color for the border
    * @param cfg.fillColor  Color to fill the box
    * @param cfg.z          An optional z index in the range [-4,4]
+   * @param cfg.clip       An optional rectangle, in meters, to clip the drawing
+   *                       to
    * @param cfg.offset     An offset between the component's center and its
    *                       RigidBody's center (optional)
    */
-  public constructor(cfg: { width: number, height: number, lineWidth?: number, lineColor?: string, fillColor: string, z?: ZIndex, offset?: JLOffset }) {
+  public constructor(cfg: { width: number, height: number, lineWidth?: number, lineColor?: string, fillColor: string, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     this.width = cfg.width;
     this.height = cfg.height;
     this.z = cfg.z ? cfg.z : 0;
@@ -964,6 +1025,7 @@ export class FilledBox {
     this._lineColor = cfg.lineColor;
     this.fillColor = cfg.fillColor;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
+    this.clip = cfg.clip;
     validateFilledConfig(this);
   }
 
@@ -1044,6 +1106,13 @@ export class FilledRoundedBox {
   offset: JLOffset;
 
   /**
+   * An optional clip rectangle.  Only the part of this component that is inside
+   * the rectangle is drawn.  The rectangle is in meters.  It can be shared
+   * among Appearances.
+   */
+  clip?: JLRect;
+
+  /**
    * Build a FilledRoundedBox
    *
    * @param cfg.width      Width of the box 
@@ -1053,10 +1122,12 @@ export class FilledRoundedBox {
    * @param cfg.lineColor  Optional color for the border
    * @param cfg.fillColor  Color to fill the box
    * @param cfg.z          An optional z index in the range [-4,4]
+   * @param cfg.clip       An optional rectangle, in meters, to clip the drawing
+   *                       to
    * @param cfg.offset     An offset between the component's center and its
    *                       RigidBody's center (optional)
    */
-  public constructor(cfg: { width: number, height: number, radius: number, lineWidth?: number, lineColor?: string, fillColor: string, z?: ZIndex, offset?: JLOffset }) {
+  public constructor(cfg: { width: number, height: number, radius: number, lineWidth?: number, lineColor?: string, fillColor: string, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     this.width = cfg.width;
     this.height = cfg.height;
     this.z = cfg.z ? cfg.z : 0;
@@ -1065,6 +1136,7 @@ export class FilledRoundedBox {
     this._lineColor = cfg.lineColor;
     this.fillColor = cfg.fillColor;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
+    this.clip = cfg.clip;
     validateFilledConfig(this);
   }
 
@@ -1145,17 +1217,26 @@ export class FilledCircle {
   offset: JLOffset;
 
   /**
+   * An optional clip rectangle.  Only the part of this component that is inside
+   * the rectangle is drawn.  The rectangle is in meters.  It can be shared
+   * among Appearances.
+   */
+  clip?: JLRect;
+
+  /**
    * Build a FilledCircle
-   * 
+   *
    * @param cfg.radius     Radius of the circle
    * @param cfg.lineWidth  Width of the border
    * @param cfg.lineColor  Color for the border
    * @param cfg.fillColor  Color to fill the circle
    * @param cfg.z          An optional z index in the range [-4,4]
+   * @param cfg.clip       An optional rectangle, in meters, to clip the drawing
+   *                       to
    * @param cfg.offset     An offset between the component's center and its
    *                       RigidBody's center (optional)
    */
-  public constructor(cfg: { radius: number, lineWidth?: number, lineColor?: string, fillColor?: string, z?: ZIndex, offset?: JLOffset }) {
+  public constructor(cfg: { radius: number, lineWidth?: number, lineColor?: string, fillColor?: string, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     this.radius = cfg.radius;
     this.width = this.height = 2 * this.radius;
     this.z = cfg.z ? cfg.z : 0;
@@ -1163,6 +1244,7 @@ export class FilledCircle {
     this._lineColor = cfg.lineColor;
     this.fillColor = cfg.fillColor;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
+    this.clip = cfg.clip;
     validateFilledConfig(this);
   }
 
@@ -1243,6 +1325,13 @@ export class FilledPolygon {
   offset: JLOffset;
 
   /**
+   * An optional clip rectangle.  Only the part of this component that is inside
+   * the rectangle is drawn.  The rectangle is in meters.  It can be shared
+   * among Appearances.
+   */
+  clip?: JLRect;
+
+  /**
    * Build a FilledPolygon
    *
    * @param cfg.vertices   The vertex points, relative to the center.
@@ -1250,10 +1339,12 @@ export class FilledPolygon {
    * @param cfg.lineColor  Color for the border
    * @param cfg.fillColor  Color to fill the box
    * @param cfg.z          An optional z index in the range [-4,4]
+   * @param cfg.clip       An optional rectangle, in meters, to clip the drawing
+   *                       to
    * @param cfg.offset     An offset between the component's center and its
    *                       RigidBody's center (optional)
    */
-  constructor(cfg: { vertices: JLPoint[], lineWidth?: number, lineColor?: string, fillColor?: string, z?: ZIndex, offset?: JLOffset }) {
+  constructor(cfg: { vertices: JLPoint[], lineWidth?: number, lineColor?: string, fillColor?: string, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     for (let v of cfg.vertices)
       this.vertices.push({ x: v.x, y: v.y });
     let minX = this.vertices[0].x;
@@ -1273,6 +1364,7 @@ export class FilledPolygon {
     this._lineColor = cfg.lineColor;
     this.fillColor = cfg.fillColor;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
+    this.clip = cfg.clip;
     validateFilledConfig(this);
   }
 
@@ -1341,9 +1433,22 @@ export class ParticleComponent {
   /** An offset between the emission point and the RigidBody's center */
   offset: JLOffset;
 
-  /** The direction (radians, 0 = the anchor's own "forward"/+x) that particles are emitted toward */
+  /**
+   * An optional clip rectangle.  Only the part of this component that is inside
+   * the rectangle is drawn.  The rectangle is in meters.  It can be shared
+   * among Appearances.
+   */
+  clip?: JLRect;
+
+  /**
+   * The direction (radians, 0 = the anchor's own "forward"/+x) that particles
+   * are emitted toward
+   */
   private readonly angle: number;
-  /** The total angular spread (radians) around `angle` in which particles are emitted */
+  /**
+   * The total angular spread (radians) around `angle` in which particles are
+   * emitted
+   */
   private readonly spread: number;
   /** Range (meters/second) of how fast a particle moves outward */
   private readonly speed: { min: number, max: number };
@@ -1373,7 +1478,10 @@ export class ParticleComponent {
   private emitting = false;
   /** When continuously emitting, how many particles per second? */
   private emitRate = 0;
-  /** Fractional particles "owed" to the next `prerender`, so a slow rate still averages out correctly */
+  /**
+   * Fractional particles "owed" to the next `prerender`, so a slow rate still
+   * averages out correctly
+   */
   private emitAccumulator = 0;
 
   /**
@@ -1386,26 +1494,34 @@ export class ParticleComponent {
   /**
    * Build a ParticleComponent
    *
-   * @param cfg.img          Optional image to use for each particle
-   *                          (defaults to a plain dot, tinted per-particle)
-   * @param cfg.angle        The direction (radians) particles are emitted
-   *                          toward, relative to the anchor's own rotation.
-   *                          Default 0 ("forward").
-   * @param cfg.spread       The total angle (radians) of spread around
-   *                          `angle`.  Default 2*PI (all directions).
-   * @param cfg.speed        Range (meters/second) of how fast a particle moves outward
-   * @param cfg.lifetime     Range (seconds) of how long a particle lives before disappearing
-   * @param cfg.size         Range (meters) of how big a particle is
-   * @param cfg.colors       Colors to choose from, per-particle (hex numbers or CSS strings)
-   * @param cfg.fade         Should particles fade out over their lifetime? (default true)
-   * @param cfg.z            An optional z index in the range [-4,4]
-   * @param cfg.offset       An offset between the emission point and the RigidBody's center
+   * @param cfg.img       Optional image to use for each particle (defaults to a
+   *                      plain dot, tinted per-particle)
+   * @param cfg.angle     The direction (radians) particles are emitted toward,
+   *                      relative to the anchor's own rotation. Default 0
+   *                      ("forward").
+   * @param cfg.spread    The total angle (radians) of spread around `angle`.
+   *                      Default 2*PI (all directions).
+   * @param cfg.speed     Range (meters/second) of how fast a particle moves
+   *                      outward
+   * @param cfg.lifetime  Range (seconds) of how long a particle lives before
+   *                      disappearing
+   * @param cfg.size      Range (meters) of how big a particle is
+   * @param cfg.colors    Colors to choose from, per-particle (hex numbers or
+   *                      CSS strings)
+   * @param cfg.fade      Should particles fade out over their lifetime?
+   *                      (default true)
+   * @param cfg.z         An optional z index in the range [-4,4]
+   * @param cfg.clip      An optional rectangle, in meters, to clip the drawing
+   *                      to
+   * @param cfg.offset    An offset between the emission point and the
+   *                      RigidBody's center
    */
-  constructor(cfg: { img?: string, angle?: number, spread?: number, speed?: { min: number, max: number }, lifetime?: { min: number, max: number }, size?: { min: number, max: number }, colors?: (string | number)[], fade?: boolean, z?: ZIndex, offset?: JLOffset }) {
+  constructor(cfg: { img?: string, angle?: number, spread?: number, speed?: { min: number, max: number }, lifetime?: { min: number, max: number }, size?: { min: number, max: number }, colors?: (string | number)[], fade?: boolean, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     this.texture = cfg.img ? stage.imageLibrary.getImageAsTexture(cfg.img) : Texture.WHITE;
     this.container = new ParticleContainer({ dynamicProperties: { position: true, color: true } });
     this.z = cfg.z ? cfg.z : 0;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
+    this.clip = cfg.clip;
     this.angle = cfg.angle ?? 0;
     this.spread = cfg.spread ?? 2 * Math.PI;
     this.speed = cfg.speed ?? { min: 1, max: 3 };
