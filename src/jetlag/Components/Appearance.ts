@@ -1,4 +1,4 @@
-import { b2Vec2 } from "@box2d/core";
+import { Vec2 } from "../Systems/Physics";
 import { Text, Sprite } from "../Services/ImageLibrary";
 import { CameraService } from "../Services/Camera";
 import { Actor } from "../Entities/Actor";
@@ -15,7 +15,22 @@ export type JLOffset = {
   /** Meters to the right (negative is to the left) */
   dx: number,
   /** Meters downward (negative is upward) */
-  dy: number
+  dy: number,
+  /**
+   * Should the offset rotate when the actor turns?  When true, `dx` and `dy`
+   * are measured along the actor's own axes.
+   */
+  rotate?: boolean,
+  /**
+   * A pivot point for the actor's rotation, instead of its center.  When
+   * defined, `dx` and `dy` are measured from the appearance's center, along the
+   * appearance's own axes, before it turns.
+   *
+   * NB: For text that is not centered, the pivot is measured from the text's
+   * top-left corner.  A particle system already turns about its offset, so it
+   * ignores this.
+   */
+  pivot?: { dx: number, dy: number }
 };
 
 /**
@@ -1399,7 +1414,7 @@ export class FilledPolygon {
    */
   resize(scale: number) {
     // we need to manually scale all the vertices, based on the old verts
-    this.vertices = this.vertices.map(point => new b2Vec2(point.x * scale, point.y * scale));
+    this.vertices = this.vertices.map(point => new Vec2(point.x * scale, point.y * scale));
     this.width *= scale;
     this.height *= scale;
   }
