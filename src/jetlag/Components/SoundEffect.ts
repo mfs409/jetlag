@@ -72,6 +72,13 @@ export class SoundEffectComponent {
   public pause(which: SoundEffectName) { this.sounds[which]?.pause(); }
 
   /**
+   * Resume the paused sound effect for `which` event, if there is one
+   *
+   * @param which The event whose sound should resume
+   */
+  public resume(which: SoundEffectName) { this.sounds[which]?.resume(); }
+
+  /**
    * Stop the sound effect for `which` event, if one was configured
    *
    * @param which The event whose sound should stop
@@ -84,6 +91,6 @@ export class SoundEffectComponent {
    * @param which The event to check
    */
   public playing(which: SoundEffectName) {
-    return this.sounds[which]?.playing() ?? false;
+    return this.sounds[which]?.playing ?? false;
   }
 }

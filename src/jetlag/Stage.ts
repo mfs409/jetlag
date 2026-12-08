@@ -464,6 +464,7 @@ export class Stage {
       if (resources?.videoNames) await this.imageLibrary.loadVideos(resources.videoNames, prefix);
       await this.imageLibrary.loadFonts(resources?.fonts ?? [], prefix);
       await this.imageLibrary.loadImageList(resources?.imageNames ?? [], prefix);
+      await this.musicLibrary.loaded;
     }
 
     this.gestures = new GestureDevice(this.domId, this);
