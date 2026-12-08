@@ -1,4 +1,4 @@
-import { b2Vec2 } from "@box2d/core";
+import { Vec2 } from "../Systems/Physics";
 import { Text, Sprite } from "../Services/ImageLibrary";
 import { CameraService } from "../Services/Camera";
 import { Actor } from "../Entities/Actor";
@@ -1399,7 +1399,7 @@ export class FilledPolygon {
    */
   resize(scale: number) {
     // we need to manually scale all the vertices, based on the old verts
-    this.vertices = this.vertices.map(point => new b2Vec2(point.x * scale, point.y * scale));
+    this.vertices = this.vertices.map(point => new Vec2(point.x * scale, point.y * scale));
     this.width *= scale;
     this.height *= scale;
   }

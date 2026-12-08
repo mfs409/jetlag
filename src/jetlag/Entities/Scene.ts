@@ -1,7 +1,7 @@
 import { TimerService } from "../Services/Timer"
 import { AdvancedCollisionService, BasicCollisionService } from "../Services/Collisions";
 import { CameraService } from "../Services/Camera";
-import { b2Vec2 } from "@box2d/core";
+import { Vec2 } from "../Systems/Physics";
 
 /**
  * A Scene is a container that represents an interactive, dynamic, visible
@@ -72,6 +72,6 @@ export class Scene<P extends AdvancedCollisionService | BasicCollisionService = 
     /** The gravitational force in the y dimension (remember up is negative!) */
     y: number
   }) {
-    this.physics.world.SetGravity(new b2Vec2(g.x, g.y));
+    this.physics.world.SetGravity(new Vec2(g.x, g.y));
   }
 }
