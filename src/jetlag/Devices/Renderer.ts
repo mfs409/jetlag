@@ -4,7 +4,7 @@ import { AppearanceComponent, FilledBox, FilledCircle, FilledPolygon, FilledRoun
 import { RigidBodyComponent, BoxBody, CircleBody, PolygonBody } from "../Components/RigidBody";
 import { CameraService } from "../Services/Camera";
 import { Sprite } from "../Services/ImageLibrary";
-import { b2ChainShape, b2CircleShape, b2EdgeShape, b2Joint, b2JointType, b2PolygonShape, b2Shape, b2ShapeType, b2Vec2, b2World } from "@box2d/core";
+import { CircleShape, JointType, PhysicsShape, PhysicsWorld, Vec2 } from "../Systems/Physics";
 import { FilterComponent } from "../Components/FilterComponent"
 
 /** The location of a sprite */
@@ -553,7 +553,7 @@ export class RendererDevice {
    * @param verts The vertices of the polygon
    * @param poly  The PIXI graphics object to (re) use to make the polygon
    */
-  private drawDebugPoly(x: number, y: number, rot: number, s: number, verts: b2Vec2[], poly: Graphics) {
+  private drawDebugPoly(x: number, y: number, rot: number, s: number, verts: Vec2[], poly: Graphics) {
     // For polygons, we need to translate the points (they are 0-relative in
     // Box2d, we need them to be relative to (x,y))
     poly.clear();
@@ -808,17 +808,17 @@ export class RendererDevice {
     // same body, drawn as their own circles (in distinct colors) since
     // they're not the main shape that the code above already covers.
     if (body.proximityFixture && body.proximityDebug) {
-      const radius = (body.proximityFixture.GetShape() as b2CircleShape).m_radius;
+      const radius = (body.proximityFixture.GetShape() as CircleShape).radius;
       const cx = s * (body.getCenter().x - camera.getLeft());
       const cy = s * (body.getCenter().y - camera.getTop());
       this.drawDebugCircle(cx, cy, radius * s, r, body.proximityDebug.shape, body.proximityDebug.line, 0xffff00);
     }
     if (body.punchFixture && body.punchDebug) {
-      const shape = body.punchFixture.GetShape() as b2CircleShape;
-      const worldCenter = body.body.GetWorldPoint(shape.m_p, new b2Vec2());
+      const shape = body.punchFixture.GetShape() as CircleShape;
+      const worldCenter = body.body.GetWorldPoint(shape.center, new Vec2());
       const cx = s * (worldCenter.x - camera.getLeft());
       const cy = s * (worldCenter.y - camera.getTop());
-      this.drawDebugCircle(cx, cy, shape.m_radius * s, r, body.punchDebug.shape, body.punchDebug.line, 0xff8800);
+      this.drawDebugCircle(cx, cy, shape.radius * s, r, body.punchDebug.shape, body.punchDebug.line, 0xff8800);
     }
 
     // A body can have fixtures beyond the three above, if code added them
@@ -839,7 +839,7 @@ export class RendererDevice {
     const g = body.debug!.extra;
     g.clear();
     let any = false;
-    for (let f = body.body.GetFixtureList(); f; f = f.GetNext()) {
+    for (const f of body.body.GetFixtures()) {
       if (f === body.primaryFixture || f === body.proximityFixture || f === body.punchFixture) continue;
       any = true;
       this.strokeShape(f.GetShape(), body, camera, g, f.IsSensor() ? 0x999999 : 0x00ffff);
@@ -857,40 +857,22 @@ export class RendererDevice {
    * @param g      The Graphics object to draw on
    * @param color  The color for the outline
    */
-  private strokeShape(shape: b2Shape, body: RigidBodyComponent, camera: CameraService, g: Graphics, color: number) {
+  private strokeShape(shape: PhysicsShape, body: RigidBodyComponent, camera: CameraService, g: Graphics, color: number) {
     const s = camera.scale;
-    const tmp = new b2Vec2();
+    const tmp = new Vec2();
     /** Turn a point on the shape into pixels on the screen */
     const toScreen = (p: { x: number, y: number }) => {
       body.body.GetWorldPoint(p, tmp);
       return { x: s * (tmp.x - camera.getLeft()), y: s * (tmp.y - camera.getTop()) };
     };
-    switch (shape.GetType()) {
-      case b2ShapeType.e_circle: {
-        const circle = shape as b2CircleShape;
-        const c = toScreen(circle.m_p);
-        g.circle(c.x, c.y, circle.m_radius * s).stroke({ width: 1, color });
-        break;
-      }
-      case b2ShapeType.e_polygon: {
-        const poly = shape as b2PolygonShape;
-        const pts: number[] = [];
-        for (let i = 0; i < poly.m_count; i++) { const v = toScreen(poly.m_vertices[i]); pts.push(v.x, v.y); }
-        g.poly(pts, true).stroke({ width: 1, color });
-        break;
-      }
-      case b2ShapeType.e_edge: {
-        const edge = shape as b2EdgeShape;
-        const a = toScreen(edge.m_vertex1), b = toScreen(edge.m_vertex2);
-        g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1, color });
-        break;
-      }
-      case b2ShapeType.e_chain: {
-        const chain = shape as b2ChainShape;
-        chain.m_vertices.forEach((p, i) => { const v = toScreen(p); if (i == 0) g.moveTo(v.x, v.y); else g.lineTo(v.x, v.y); });
-        g.stroke({ width: 1, color });
-        break;
-      }
+    if (shape instanceof CircleShape) {
+      const c = toScreen(shape.center);
+      g.circle(c.x, c.y, shape.radius * s).stroke({ width: 1, color });
+    }
+    else {
+      const pts: number[] = [];
+      for (const p of shape.vertices) { const v = toScreen(p); pts.push(v.x, v.y); }
+      g.poly(pts, true).stroke({ width: 1, color });
     }
   }
 
@@ -899,13 +881,11 @@ export class RendererDevice {
    *
    * @param type The kind of joint
    */
-  private jointColor(type: b2JointType) {
+  private jointColor(type: JointType) {
     switch (type) {
-      case b2JointType.e_revoluteJoint: return 0xff66cc;
-      case b2JointType.e_weldJoint: return 0xffffff;
-      case b2JointType.e_distanceJoint: return 0x66ffcc;
-      case b2JointType.e_prismaticJoint: return 0xffaa44;
-      case b2JointType.e_wheelJoint: return 0x88aaff;
+      case JointType.REVOLUTE: return 0xff66cc;
+      case JointType.WELD: return 0xffffff;
+      case JointType.DISTANCE: return 0x66ffcc;
       default: return 0xcccccc;
     }
   }
@@ -921,14 +901,14 @@ export class RendererDevice {
     *
     * @internal
    */
-  public debugDrawJoints(world: b2World, camera: CameraService) {
+  public debugDrawJoints(world: PhysicsWorld, camera: CameraService) {
     if (!this.debug) return;
     const g = this.jointDebug;
     g.clear();
     const s = camera.scale;
-    const a = new b2Vec2(), b = new b2Vec2();
+    const a = new Vec2(), b = new Vec2();
     let any = false;
-    for (let j: b2Joint | null = world.GetJointList(); j; j = j.GetNext()) {
+    for (const j of world.GetJoints()) {
       any = true;
       j.GetAnchorA(a);
       j.GetAnchorB(b);
