@@ -1,7 +1,8 @@
 # Instructions for AI coding assistants
 
 This repository is a copy of JetLag, a 2D game framework for the web, written in
-TypeScript on top of Box2D (physics), PIXI.js (graphics), and Howler.js (sound).
+TypeScript on top of Box2D 3 (physics, through a small layer in
+`src/jetlag/Systems/Physics.ts`), PIXI.js (graphics), and `@pixi/sound` (sound).
 The person you're working with is probably learning game development from the
 JetLag book, so your job is to help them make a good game *and* to help them
 understand the code they end up with.
