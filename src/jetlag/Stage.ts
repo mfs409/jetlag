@@ -21,6 +21,7 @@ import { ImageSprite, MIN_Z_INDEX } from "./Components/Appearance";
 import { HtmlPlatformDevice, PlatformDevice } from "./Devices/Platform";
 import { VisibilityDevice } from "./Devices/Visibility";
 import { TextToSpeechDevice } from "./Devices/TextToSpeech";
+import { PhysicsWorld, initPhysics } from "./Systems/Physics";
 
 /**
  * PPM4UF: Pixels per Meter for Unscaled Fonts.  This is an empirically derived
@@ -229,8 +230,17 @@ export class Stage {
     this.afterRender = action;
   }
 
+  /**
+   * Physics worlds that are no longer used.  Code that is still running when a
+   * level ends (a key handler that switches levels, and then keeps going) may
+   * still touch its old actors, so a world is freed on the next frame, not
+   * right away.
+   */
+  private retiredWorlds: PhysicsWorld[] = [];
+
   /** Remove the current overlay scene, if any */
   public clearOverlay() {
+    if (this.overlay) this.retiredWorlds.push(this.overlay.physics!.world);
     this.overlay = undefined;
     this.renderer.resetOverlay();
   }
@@ -253,9 +263,11 @@ export class Stage {
     * @internal
    */
   public renderOverlay(elapsedMs: number) {
+    // Free the physics worlds of levels and overlays that ended on an earlier frame
+    this.retiredWorlds.splice(0).forEach(w => w.destroy());
     if (!this.overlay) return;
     flushPendingResizes();
-    this.overlay.physics!.world.Step(elapsedMs / 1000, { velocityIterations: 8, positionIterations: 3 });
+    this.overlay.physics!.world.Step(elapsedMs / 1000);
     this.overlay.timer.advance(elapsedMs);
     // NB:  The timer might cancel the overlay (or even switch to a new stage),
     //      so we can't assume it's still valid...
@@ -301,7 +313,7 @@ export class Stage {
 
     // Advance the physics world
     flushPendingResizes();
-    this.world.physics!.world.Step(elapsedMs / 1000, { velocityIterations: 8, positionIterations: 3 })
+    this.world.physics!.world.Step(elapsedMs / 1000)
 
     // Run any pending world events, and clear one-time events
     this.world.runRendertimeEvents(elapsedMs);
@@ -334,7 +346,7 @@ export class Stage {
     if (this.overlay) return;
 
     flushPendingResizes();
-    this.hud.physics!.world.Step(elapsedMs / 1000, { velocityIterations: 8, positionIterations: 3 });
+    this.hud.physics!.world.Step(elapsedMs / 1000);
     this.hud.runRendertimeEvents(elapsedMs);
     this.hud.timer.advance(elapsedMs);
     this.hud.camera.render(elapsedMs, SpriteLocation.HUD);
@@ -392,6 +404,8 @@ export class Stage {
     this.renderer.reset();
 
     // Just re-make the scenes and systems, instead of clearing the old ones
+    if (this.world) this.retiredWorlds.push(this.world.physics!.world);
+    if (this.hud) this.retiredWorlds.push(this.hud.physics!.world);
     this.world = new Scene(new AdvancedCollisionService());
     (this.world.physics as AdvancedCollisionService).setScene(this.world);
     this.hud = new Scene(new BasicCollisionService());
@@ -447,6 +461,9 @@ export class Stage {
   public async begin() {
     // Finish initializing the Pixi renderer (Pixi v8 requires this be async)
     await this.renderer.initialize();
+
+    // Load the physics engine (a WebAssembly file)
+    await initPhysics();
 
     const resources = this.config.resources;
     const prefix = assetBaseUrl(this.config);

@@ -1,7 +1,7 @@
 # Instructions for AI coding assistants
 
 This folder is a workspace for making games with JetLag, a 2D game framework for
-the web, written in TypeScript on top of Box2D (physics), PIXI.js (graphics),
+the web, written in TypeScript on top of Box2D 3 (physics), PIXI.js (graphics),
 and `@pixi/sound` (sound).  JetLag itself is installed as a dependency, in
 `node_modules/jetlag2d`.  The person you're working with is probably learning
 game development from the JetLag book, so your job is to help them make a good

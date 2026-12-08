@@ -1,4 +1,4 @@
-import { b2AABB, b2Contact, b2ContactImpulse, b2DistanceJoint, b2DistanceJointDef, b2Fixture, b2Manifold, b2Vec2, b2World, b2WorldManifold } from "@box2d/core";
+import { Aabb, PhysicsContact, PhysicsFixture, PhysicsWorld, Vec2 } from "../Systems/Physics";
 import { Actor, actorFromBody } from "../Entities/Actor";
 import { Scene } from "../Entities/Scene";
 import { DIRECTION } from "../Components/StateManager";
@@ -17,11 +17,8 @@ export class PointToActorCallback {
    */
   foundEntities: Actor[] = [];
 
-  /** A helper vector for tracking the location that is being queried */
-  private readonly touchVector = new b2Vec2(0, 0);
-
   /** The bounding box around the point that is being tested */
-  private readonly aabb = new b2AABB();
+  private readonly aabb: Aabb = { lowerBound: new Vec2(0, 0), upperBound: new Vec2(0, 0) };
 
   /**
    * When query() finds a rigidBody, we may not want to return it.  This makes a
@@ -32,7 +29,7 @@ export class PointToActorCallback {
    * @returns True if the fixture isn't satisfactory, and the search should
    *          continue
    */
-  private checkIfActive(fixture: b2Fixture) {
+  private checkIfActive(fixture: PhysicsFixture) {
     // Make sure the fixture's Entity is active
     let b = actorFromBody(fixture.GetBody());
     if (!b || !b.enabled) return true;
@@ -58,13 +55,12 @@ export class PointToActorCallback {
     *
     * @internal
    */
-  query(pt: { x: number, y: number }, world: b2World, bbLength: number) {
+  query(pt: { x: number, y: number }, world: PhysicsWorld, bbLength: number) {
     const half = bbLength / 2;
     this.foundEntities.length = 0;
-    this.touchVector.Set(pt.x, pt.y);
-    this.aabb.lowerBound.Set(pt.x - half, pt.y - half);
-    this.aabb.upperBound.Set(pt.x + half, pt.y + half);
-    world.QueryAABB(this.aabb, (fix: b2Fixture) => this.checkIfActive(fix));
+    (this.aabb.lowerBound as Vec2).Set(pt.x - half, pt.y - half);
+    (this.aabb.upperBound as Vec2).Set(pt.x + half, pt.y + half);
+    world.QueryAABB(this.aabb, (fix: PhysicsFixture) => this.checkIfActive(fix));
   }
 }
 
@@ -75,7 +71,7 @@ export class PointToActorCallback {
  */
 export class BasicCollisionService {
   /** The physics world in which all actors interact */
-  readonly world = b2World.Create(new b2Vec2(0, 0));
+  readonly world = new PhysicsWorld({ x: 0, y: 0 });
 
   /** For querying the point that was touched */
   protected readonly pointQuerier = new PointToActorCallback();
@@ -121,7 +117,7 @@ class ContactListener {
    *
    * @param contact A description of the contact event
    */
-  public BeginContact(contact: b2Contact) {
+  public BeginContact(contact: PhysicsContact) {
     // Get the bodies, make sure both are actors
     const fixA = contact.GetFixtureA(), fixB = contact.GetFixtureB();
     let a = actorFromBody(fixA.GetBody());
@@ -183,7 +179,7 @@ class ContactListener {
    *
    * @param contact A description of the contact event
    */
-  public EndContact(contact: b2Contact) {
+  public EndContact(contact: PhysicsContact) {
     // Get the bodies, make sure both are actors
     const fixA = contact.GetFixtureA(), fixB = contact.GetFixtureB();
     let a = actorFromBody(fixA.GetBody());
@@ -237,9 +233,8 @@ class ContactListener {
    * certain contacts
    *
    * @param contact     A description of the contact event
-   * @param oldManifold The manifold from the previous world step
    */
-  public PreSolve(contact: b2Contact, _oldManifold: b2Manifold) {
+  public PreSolve(contact: PhysicsContact) {
     // get the bodies, make sure both are actors
     let a = actorFromBody(contact.GetFixtureA().GetBody());
     let b = actorFromBody(contact.GetFixtureB().GetBody());
@@ -318,14 +313,6 @@ class ContactListener {
     }
     // If we get here, it's a real collision
   }
-
-  /**
-   * This runs after handling the collision.  Right now we don't use it.
-   *
-   * @param contact A description of the contact event
-   * @param impulse The impulse of the contact
-   */
-  public PostSolve(_contact: b2Contact, _impulse: b2ContactImpulse) { }
 }
 
 /**
@@ -468,7 +455,7 @@ export class AdvancedCollisionService extends BasicCollisionService {
     *
     * @internal
    */
-  public handleSticky(sticky: Actor, other: Actor, contact: b2Contact) {
+  public handleSticky(sticky: Actor, other: Actor, contact: PhysicsContact) {
     // don't create a joint if we've already got one
     if (other.rigidBody?.stickyDistJoint) return;
     // don't create a joint if the sticky entity's own re-stick cooldown
@@ -486,19 +473,16 @@ export class AdvancedCollisionService extends BasicCollisionService {
     if (sBody.stickySides.includes(relativeZone(sticky, other))) {
       // create a distance joint. Note that we need to make the joint in a
       // callback that runs later
-      let m = new b2WorldManifold();
-      contact.GetWorldManifold(m);
-      let v = m.points[0];
+      let v = contact.GetContactPoint();
+      if (!v) return;
       sticky.scene.oneTimeEvents.push(() => {
         let sb = sticky.rigidBody?.body;
         let ob = other.rigidBody?.body;
         if (!sb || !ob) return;
         // match the sticky actor's velocity, so the actor doesn't jerk when it sticks
         ob?.SetLinearVelocity(sb.GetLinearVelocity());
-        let d = new b2DistanceJointDef();
-        d.Initialize(sb, ob, v, v);
-        d.collideConnected = true;
-        other.rigidBody!.stickyDistJoint = this.world.CreateJoint(d) as b2DistanceJoint;
+        // A rigid joint at the point of contact (Box2D doesn't let it be exactly zero long, so it is a hair long)
+        other.rigidBody!.stickyDistJoint = this.world.CreateDistanceJoint({ bodyA: sb, bodyB: ob, localAnchorA: sb.GetLocalPoint(v), localAnchorB: ob.GetLocalPoint(v), length: 0, collideConnected: true });
       });
     }
   }

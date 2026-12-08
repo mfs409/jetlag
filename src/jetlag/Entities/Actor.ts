@@ -6,20 +6,11 @@ import { PassiveBehavior, Behavior } from "../Components/Behavior";
 import { Scene } from "./Scene";
 import { MovementComponent, PassThroughMovement, TiltMovement } from "../Components/Movement";
 import { stage } from "../Stage";
-import { b2Body } from "@box2d/core";
+import { PhysicsBody } from "../Systems/Physics";
 
-/**
- * `@box2d/core`'s `b2Body.SetUserData()` is a *merge* operation
- * (`Object.assign(this.m_userData, data)`), not a replace, so we need some
- * extra machinery to get the actor into and out of it.
- */
-declare module "@box2d/core" {
-  interface b2BodyUserDataMap { actor: Actor; }
-}
-
-/** Get the `Actor` associated with a Box2D body, if any (see the `SetUserData` NB above) */
-export function actorFromBody(body: b2Body): Actor | undefined {
-  return body.GetUserData().actor;
+/** Get the `Actor` associated with a physics body, if any */
+export function actorFromBody(body: PhysicsBody): Actor | undefined {
+  return body.GetUserData()?.actor;
 }
 
 /**
