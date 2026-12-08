@@ -1,6 +1,6 @@
 import { Application, Container, Graphics, ParticleContainer, Sprite as PixiSprite, Text as PixiText, Filter, ColorSource, } from "pixi.js";
 import { stage } from "../Stage";
-import { AppearanceComponent, FilledBox, FilledCircle, FilledPolygon, FilledRoundedBox, JLRect, MAX_Z_INDEX, MIN_Z_INDEX, ParticleComponent, TextSprite, ZIndex, } from "../Components/Appearance";
+import { AppearanceComponent, FilledBox, FilledCircle, FilledPolygon, FilledRoundedBox, JLOffset, JLRect, MAX_Z_INDEX, MIN_Z_INDEX, ParticleComponent, TextSprite, ZIndex, } from "../Components/Appearance";
 import { RigidBodyComponent, BoxBody, CircleBody, PolygonBody } from "../Components/RigidBody";
 import { CameraService } from "../Services/Camera";
 import { Sprite } from "../Services/ImageLibrary";
@@ -237,6 +237,20 @@ class FilterableContainerSet {
     this.zContainers.forEach(c => c.reset());
     this.metaContainer.reset();
   }
+}
+
+/**
+ * Turn a vector by an angle.  The screen's y axis points down, so a positive
+ * angle turns clockwise, the same way Pixi (and `body.rotation`) does.
+ *
+ * @param v      The vector, as meters to the right (`dx`) and downward (`dy`)
+ * @param angle  How far to turn it, in radians
+ *
+ * @returns The turned vector
+ */
+function turnVector(v: { dx: number, dy: number }, angle: number) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return { dx: v.dx * c - v.dy * s, dy: v.dx * s + v.dy * c };
 }
 
 /**
@@ -616,12 +630,29 @@ export class RendererDevice {
    * @param body    The rigid body the appearance is anchored to
    * @param offset  The appearance's offset from the body's center
    * @param camera  The camera (and by extension, the world)
+   * @param usePivot Should the offset's pivot be used?  (A particle system turns
+   *                 about its origin, so it doesn't)
    */
-  private screenPos(body: RigidBodyComponent, offset: { dx: number, dy: number }, camera: CameraService) {
-    if (!camera.inBounds(body.getCenter().x, body.getCenter().y, body.radius)) return undefined;
+  private screenPos(body: RigidBodyComponent, offset: JLOffset, camera: CameraService, usePivot = true) {
+    // An offset that turns with the body (see JLOffset.rotate) is measured
+    // along the body's axes
+    let { dx, dy } = offset.rotate ? turnVector(offset, body.rotation) : offset;
+    // Count the offset when deciding whether the actor is on the screen, or a
+    // far-off sprite would pop in late
+    let reach = offset.rotate ? Math.hypot(offset.dx, offset.dy) : 0;
+    // A pivot (see JLOffset.pivot) puts a point of the appearance, not its
+    // center, at the offset.  The appearance turns with the body, so the center
+    // is wherever the body's rotation carries it, relative to that point.
+    if (usePivot && offset.pivot) {
+      const t = turnVector(offset.pivot, body.rotation);
+      dx -= t.dx;
+      dy -= t.dy;
+      reach += Math.hypot(offset.pivot.dx, offset.pivot.dy);
+    }
+    if (!camera.inBounds(body.getCenter().x, body.getCenter().y, body.radius + reach)) return undefined;
     let s = camera.scale;
-    let x = s * (body.getCenter().x + offset.dx - camera.getLeft());
-    let y = s * (body.getCenter().y + offset.dy - camera.getTop());
+    let x = s * (body.getCenter().x + dx - camera.getLeft());
+    let y = s * (body.getCenter().y + dy - camera.getTop());
     return { s, x, y };
   }
 
@@ -739,7 +770,7 @@ export class RendererDevice {
     // WARNING: like addFilledSpriteToFrame, this does not account for the
     // possibility that particles have traveled beyond the anchor's own
     // radius while the anchor itself is off-screen.
-    let pos = this.screenPos(body, appearance.offset, camera);
+    let pos = this.screenPos(body, appearance.offset, camera, false);
     if (!pos) return;
     let { s, x, y } = pos;
     appearance.container.position.set(x, y);
