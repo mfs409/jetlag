@@ -17,13 +17,12 @@
     "type": "module",
     "dependencies": {
         "@types/hammerjs": "^2.0.46",
-        "@types/howler": "^2.2.13",
+        "@pixi/sound": "^6.1.0",
         "adm-zip": "^0.6.1",
         "box2d3-wasm": "^6.0.0",
         "chalk": "^6.0.0",
         "esbuild": "^0.28.1",
         "hammerjs": "^2.0.8",
-        "howler": "^2.2.4",
         "pixi-filters": "^6.1.5",
         "pixi.js": "^8.23.0",
         "socket.io-client": "^4.8.3"

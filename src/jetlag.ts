@@ -11,7 +11,7 @@ export { Scene } from './jetlag/Entities/Scene';
 export { DebugSprite, Sprite, Text, ImageLibraryService } from './jetlag/Services/ImageLibrary';
 export { KeyCodes, KeyboardDevice } from './jetlag/Devices/Keyboard';
 export { GamepadButton, GamepadDevice } from './jetlag/Devices/Gamepad';
-export { ISound, AudioLibraryService } from './jetlag/Services/AudioLibrary';
+export { ISound, SoundInstance, SoundPlayOptions, AudioLibraryService } from './jetlag/Services/AudioLibrary';
 export { ConsoleDevice } from './jetlag/Devices/Console';
 export { GestureDevice } from './jetlag/Devices/Gesture';
 export { AccelerometerMode, AccelerometerDevice } from './jetlag/Devices/Accelerometer';
