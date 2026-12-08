@@ -1,4 +1,4 @@
-import { b2Vec2 } from "@box2d/core";
+import { Vec2 } from "../Systems/Physics";
 import { stage } from "../Stage";
 import { CameraService } from "./Camera";
 import { AnimatedSprite, ImageSprite } from "../Components/Appearance";
@@ -13,10 +13,10 @@ class ParallaxLayer {
   private images: (ImageSprite | AnimatedSprite)[] = [];
 
   /** coordinates of last render */
-  private last = new b2Vec2(0, 0);
+  private last = new Vec2(0, 0);
 
   /** Last camera position */
-  private lastCam = new b2Vec2(0, 0);
+  private lastCam = new Vec2(0, 0);
 
   /** Speed at which it scrolls.  Important values are 0, 1, and between.  Differs for auto and non-auto. */
   private readonly speed: number;

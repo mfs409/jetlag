@@ -1,5 +1,5 @@
 import { stage } from "../Stage";
-import { b2Vec2 } from "@box2d/core";
+import { Vec2 } from "../Systems/Physics";
 import { TiltMovement } from "../Components/Movement";
 
 /**
@@ -12,7 +12,7 @@ export class TiltService {
   private readonly tiltActors = new Set<TiltMovement>();
 
   /** Magnitude of the maximum gravity the accelerometer can create */
-  readonly tiltMax = new b2Vec2(0, 0);
+  readonly tiltMax = new Vec2(0, 0);
 
   /*** Should tilt act as a velocity instead of a force? */
   public tiltVelocityOverride = false;

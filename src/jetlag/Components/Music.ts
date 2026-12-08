@@ -1,37 +1,49 @@
-import { ISound } from "../Services/AudioLibrary";
+import { ISound, SoundInstance } from "../Services/AudioLibrary";
 
 /** MusicComponent manages the background music for a stage */
 export class MusicComponent {
   /** Track if the music is playing */
   private is_playing = false;
 
+  /** The copy of the music that is playing, so that `seek()` can move it */
+  private current?: SoundInstance;
+
+  /**
+   * Track if the music is paused (so `play()` should resume it, not restart it)
+   */
+  private is_paused = false;
+
   /** If the level has music attached to it, this starts playing it */
   public play() {
-    if (this.music && !this.music.playing() && !this.is_playing) {
+    if (this.music && !this.music.playing && !this.is_playing) {
       this.is_playing = true;
-      this.music.play();
+      if (this.is_paused) this.music.resume();
+      else this.current = this.music.play();
+      this.is_paused = false;
     }
   }
 
   /** If the level has music attached to it, this pauses it */
   public pause() {
-    if (this.music && this.music.playing() && this.is_playing) {
+    if (this.music && this.music.playing && this.is_playing) {
       this.is_playing = false;
+      this.is_paused = true;
       this.music.pause();
     }
   }
 
   /** If the level has music attached to it, this stops it */
   public stop() {
-    if (this.music && this.music.playing() && this.is_playing) {
+    if (this.music && this.music.playing && this.is_playing) {
       this.is_playing = false;
+      this.is_paused = false;
       this.music.stop();
     }
   }
 
   /** True if there is music that is playing */
   public get playing() {
-    return (this.music) ? this.music.playing() && this.is_playing : false;
+    return (this.music) ? this.music.playing && this.is_playing : false;
   }
 
   /**
@@ -39,7 +51,7 @@ export class MusicComponent {
    *
    * @param seconds Where to seek to, in seconds
    */
-  public seek(seconds: number) { this.music?.seek(seconds); }
+  public seek(seconds: number) { this.current && (this.current.position = seconds); }
 
   /**
    * Construct a MusicComponent by providing a music object to play.

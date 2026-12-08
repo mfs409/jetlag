@@ -1,4 +1,4 @@
-import { b2Vec2 } from "@box2d/core";
+import { Vec2 } from "../Systems/Physics";
 import { stage } from "../Stage";
 
 /**
@@ -27,7 +27,7 @@ export enum AccelerometerMode {
  */
 export class AccelerometerDevice {
   /** The most recent accelerometer reading */
-  readonly accel = new b2Vec2(0, 0);
+  readonly accel = new Vec2(0, 0);
 
   /** Is this device listening for accelerometer events? */
   private listening = false;
