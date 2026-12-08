@@ -32,6 +32,9 @@ what you remember about it.
   change it unless you're explicitly asked to.
 - Each game lives in its own folder, `src/<name>/`, with a `<name>.ts` and a
   `<name>.html` file.  Make new games with `npm run create`, not by hand.
+  To start from a game in the JetLag book, use `npm run fetch tutorial <game>`
+  (for example `npm run fetch tutorial 02/showcase`), which copies it into
+  `src/<name>/` and never overwrites an existing game without `--force`.
 - Assets (images, sounds, fonts) go in the game's own `src/<name>/assets/`
   folder.  Every asset a game uses must also be listed in its `Config`'s
   `resources`.  (A game that loads its assets from a CDN instead sets

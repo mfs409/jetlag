@@ -13,15 +13,16 @@ Each one is a folder in `src/`.
 
 ## Commands
 
-| Command                 | What it does                                         |
-|-------------------------|------------------------------------------------------|
-| `npm run create [name]` | Make a new game in `src/<name>/`                     |
-| `npm run serve [name]`  | Run a game, reloading when you change it             |
-| `npm run check`         | Type-check all of your code                          |
-| `npm run build [name]`  | Make a deployable copy of a game in `dist/<name>/`   |
-| `npm run zip [name]`    | Do `build`, then put the result in `dist/<name>.zip` |
-| `npm run clean`         | Delete `dist/`                                       |
-| `npm run help`          | List the commands                                    |
+| Command                                | What it does                                         |
+|----------------------------------------|------------------------------------------------------|
+| `npm run create [name]`                | Make a new game in `src/<name>/`                     |
+| `npm run fetch tutorial <game> [name]` | Copy a game from the JetLag book into `src/<name>/`  |
+| `npm run serve [name]`                 | Run a game, reloading when you change it             |
+| `npm run check`                        | Type-check all of your code                          |
+| `npm run build [name]`                 | Make a deployable copy of a game in `dist/<name>/`   |
+| `npm run zip [name]`                   | Do `build`, then put the result in `dist/<name>.zip` |
+| `npm run clean`                        | Delete `dist/`                                       |
+| `npm run help`                         | List the commands                                    |
 
 ## Where things go
 

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "jetlag2d serve",
     "create": "jetlag2d create",
+    "fetch": "jetlag2d fetch",
     "serve": "jetlag2d serve",
     "build": "jetlag2d build",
     "zip": "jetlag2d zip",
