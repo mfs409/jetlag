@@ -1,6 +1,6 @@
-import { Application, Container, Graphics, ParticleContainer, Sprite as PixiSprite, Text as PixiText, Filter, ColorSource, } from "pixi.js";
+import { Application, Container, FillGradient, Graphics, ParticleContainer, Sprite as PixiSprite, Text as PixiText, Filter, ColorSource, } from "pixi.js";
 import { stage } from "../Stage";
-import { AppearanceComponent, FilledBox, FilledCircle, FilledPolygon, FilledRoundedBox, JLRect, MAX_Z_INDEX, MIN_Z_INDEX, ParticleComponent, TextSprite, ZIndex, } from "../Components/Appearance";
+import { AppearanceComponent, FilledBox, FilledCircle, FilledPolygon, FilledRoundedBox, JLGradient, JLRect, MAX_Z_INDEX, MIN_Z_INDEX, ParticleComponent, TextSprite, ZIndex, } from "../Components/Appearance";
 import { RigidBodyComponent, BoxBody, CircleBody, PolygonBody } from "../Components/RigidBody";
 import { CameraService } from "../Services/Camera";
 import { Sprite } from "../Services/ImageLibrary";
@@ -641,6 +641,53 @@ export class RendererDevice {
   }
 
   /**
+   * The gradients that we have built, by the shape that uses them.  Building
+   * one makes a texture, so we keep it until the shape's gradient changes.  A
+   * gradient is laid out over the shape's own box (not the screen), so it is the
+   * same at every zoom level.
+   */
+  private readonly gradients = new WeakMap<object, { key: string, gradient: FillGradient }>();
+
+  /**
+   * Fill the shape that is in a graphic with the appearance's color or its
+   * gradient
+   *
+   * @param graphic     The graphic, which has a shape that is ready to fill
+   * @param appearance  The appearance that says how to fill
+   */
+  private applyFill(graphic: Graphics, appearance: FilledBox | FilledCircle | FilledPolygon | FilledRoundedBox) {
+    const f = appearance.fill;
+    if (typeof f === "string") graphic.fill(f);
+    else if (f && f.stops.length >= 2) graphic.fill(this.gradientFor(appearance, f));
+  }
+
+  /**
+   * Get the Pixi gradient for an appearance, making it if need be
+   *
+   * @param appearance  The appearance that has the gradient
+   * @param g           The gradient description
+   */
+  private gradientFor(appearance: object, g: JLGradient) {
+    const key = JSON.stringify(g);
+    const have = this.gradients.get(appearance);
+    if (have?.key === key) return have.gradient;
+    const colorStops = g.stops.map(st => ({ offset: st.offset, color: st.color }));
+    let gradient: FillGradient;
+    if (g.type === "radial") {
+      gradient = new FillGradient({ type: "radial", center: { x: 0.5, y: 0.5 }, innerRadius: 0, outerCenter: { x: 0.5, y: 0.5 }, outerRadius: 0.5, colorStops, textureSpace: "local" });
+    } else {
+      // A line through the middle of the box, in the direction of the angle,
+      // that is as long as the box is wide in that direction, so the first
+      // color is in one corner and the last color is in the opposite corner
+      const dx = Math.cos(g.angle ?? 0), dy = Math.sin(g.angle ?? 0);
+      const half = (Math.abs(dx) + Math.abs(dy)) / 2;
+      gradient = new FillGradient({ type: "linear", start: { x: 0.5 - dx * half, y: 0.5 - dy * half }, end: { x: 0.5 + dx * half, y: 0.5 + dy * half }, colorStops, textureSpace: "local" });
+    }
+    this.gradients.set(appearance, { key, gradient });
+    return gradient;
+  }
+
+  /**
    * Add a filled sprite (a Pixi Graphic) to the main container
    *
    * @param appearance  The filled sprite to draw
@@ -662,8 +709,7 @@ export class RendererDevice {
       let w = s * appearance.width;
       let h = s * appearance.height;
       graphic.rect(x, y, w, h);
-      if (appearance.fillColor)
-        graphic.fill(appearance.fillColor);
+      this.applyFill(graphic, appearance);
       if (appearance.lineWidth && appearance.lineColor)
         graphic.stroke({ width: this.lineWidthInPixels(appearance.lineWidth), color: appearance.lineColor });
       graphic.position.set(x, y);
@@ -675,8 +721,7 @@ export class RendererDevice {
       let h = s * appearance.height;
       let r = s * appearance.radius;
       graphic.roundRect(x, y, w, h, r);
-      if (appearance.fillColor)
-        graphic.fill(appearance.fillColor);
+      this.applyFill(graphic, appearance);
       if (appearance.lineWidth && appearance.lineColor)
         graphic.stroke({ width: this.lineWidthInPixels(appearance.lineWidth), color: appearance.lineColor });
       graphic.position.set(x, y);
@@ -686,8 +731,7 @@ export class RendererDevice {
     else if (appearance instanceof FilledCircle) {
       let radius = s * appearance.radius;
       graphic.circle(x, y, radius);
-      if (appearance.fillColor)
-        graphic.fill(appearance.fillColor);
+      this.applyFill(graphic, appearance);
       if (appearance.lineWidth && appearance.lineColor)
         graphic.stroke({ width: this.lineWidthInPixels(appearance.lineWidth), color: appearance.lineColor });
     }
@@ -696,8 +740,7 @@ export class RendererDevice {
       // Box2d, we need them to be relative to (x,y))
       let pts = this.polygonPoints(x, y, s, appearance.vertices);
       graphic.poly(pts);
-      if (appearance.fillColor)
-        graphic.fill(appearance.fillColor);
+      this.applyFill(graphic, appearance);
       if (appearance.lineWidth && appearance.lineColor)
         graphic.stroke({ width: this.lineWidthInPixels(appearance.lineWidth), color: appearance.lineColor });
       graphic.position.set(x, y);

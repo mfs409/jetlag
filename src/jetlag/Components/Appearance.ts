@@ -33,6 +33,32 @@ export type JLRect = {
   height: number
 };
 
+/**
+ * A gradient to fill a shape with.  The gradient is laid out over the shape's
+ * whole box, so it grows, shrinks, and rotates with the shape.  (To show only
+ * part of a gradient, such as a health bar that is mostly empty, keep the
+ * shape's size the same and use `clip`.)
+ *
+ * - A `linear` gradient (the default) runs in the direction of `angle`.  Angles
+ *   are in radians, as they are for rotations: 0 runs left to right, and
+ *   increasing angles turn clockwise, so Math.PI / 2 runs top to bottom.
+ * - A `radial` gradient runs from the center of the shape (offset 0) to its
+ *   edge (offset 1).  On a shape that isn't square, it is squashed to fit.
+ *
+ * To change a gradient, give the shape a new gradient object.
+ */
+export type JLGradient = {
+  /** The kind of gradient.  The default is "linear" */
+  type?: "linear" | "radial",
+  /**
+   * The colors, from `offset` 0 (the start) to `offset` 1 (the end).  There
+   * must be at least two, and the offsets must not go down.
+   */
+  stops: { offset: number, color: string }[],
+  /** For a linear gradient, its direction, in radians.  The default is 0 */
+  angle?: number,
+};
+
 /** A location in the world, in meters */
 export type JLPoint = {
   /** Distance from the left edge of the world */
@@ -71,6 +97,12 @@ export const MAX_Z_INDEX: ZIndex = Z_INDICES[Z_INDICES.length - 1];
  */
 function validateFilledConfig(cfg: FilledBox | FilledCircle | FilledPolygon | FilledRoundedBox) {
   const cfgName = cfg.constructor.name;
+
+  // Validate: the gradient needs at least two colors, in order
+  const g = typeof cfg.fill === "object" ? cfg.fill : undefined;
+  if (g && (g.stops.length < 2 || g.stops.some((st, i) => st.offset < 0 || st.offset > 1 || (i > 0 && st.offset < g.stops[i - 1].offset)))) {
+    stage.console.log(`Error: ${cfgName}'s fill gradient needs at least two stops, with offsets from 0 to 1, in order`);
+  }
 
   // Validate: if there's a line width, there needs to be a line color
   if (cfg.lineWidth !== undefined && cfg.lineColor === undefined) {
@@ -991,8 +1023,8 @@ export class FilledBox {
   public set lineColor(v: string | undefined) { this._lineColor = v; validateFilledConfig(this); }
   /** Line color */
   private _lineColor?: string;
-  /** Fill color */
-  fillColor: string;
+  /** Fill color, or a gradient */
+  fill: string | JLGradient;
   /** An offset between the FilledBox's center and the RigidBody's center */
   offset: JLOffset;
 
@@ -1010,20 +1042,20 @@ export class FilledBox {
    * @param cfg.height     Height of the box 
    * @param cfg.lineWidth  Optional width of the border
    * @param cfg.lineColor  Optional color for the border
-   * @param cfg.fillColor  Color to fill the box
+   * @param cfg.fill       Color to fill the box, or a gradient to fill it with
    * @param cfg.z          An optional z index in the range [-4,4]
    * @param cfg.clip       An optional rectangle, in meters, to clip the drawing
    *                       to
    * @param cfg.offset     An offset between the component's center and its
    *                       RigidBody's center (optional)
    */
-  public constructor(cfg: { width: number, height: number, lineWidth?: number, lineColor?: string, fillColor: string, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
+  public constructor(cfg: { width: number, height: number, lineWidth?: number, lineColor?: string, fill: string | JLGradient, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     this.width = cfg.width;
     this.height = cfg.height;
     this.z = cfg.z ? cfg.z : 0;
     this._lineWidth = cfg.lineWidth;
     this._lineColor = cfg.lineColor;
-    this.fillColor = cfg.fillColor;
+    this.fill = cfg.fill;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
     this.clip = cfg.clip;
     validateFilledConfig(this);
@@ -1100,8 +1132,8 @@ export class FilledRoundedBox {
   public set lineColor(v: string | undefined) { this._lineColor = v; validateFilledConfig(this); }
   /** Line color */
   private _lineColor?: string;
-  /** Fill color */
-  fillColor: string;
+  /** Fill color, or a gradient */
+  fill: string | JLGradient;
   /** An offset between the FilledRoundedBox's center and the RigidBody's center */
   offset: JLOffset;
 
@@ -1120,21 +1152,21 @@ export class FilledRoundedBox {
    * @param cfg.radius     Radius of the corners
    * @param cfg.lineWidth  Optional width of the border
    * @param cfg.lineColor  Optional color for the border
-   * @param cfg.fillColor  Color to fill the box
+   * @param cfg.fill       Color to fill the box, or a gradient to fill it with
    * @param cfg.z          An optional z index in the range [-4,4]
    * @param cfg.clip       An optional rectangle, in meters, to clip the drawing
    *                       to
    * @param cfg.offset     An offset between the component's center and its
    *                       RigidBody's center (optional)
    */
-  public constructor(cfg: { width: number, height: number, radius: number, lineWidth?: number, lineColor?: string, fillColor: string, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
+  public constructor(cfg: { width: number, height: number, radius: number, lineWidth?: number, lineColor?: string, fill: string | JLGradient, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     this.width = cfg.width;
     this.height = cfg.height;
     this.z = cfg.z ? cfg.z : 0;
     this.radius = cfg.radius;
     this._lineWidth = cfg.lineWidth;
     this._lineColor = cfg.lineColor;
-    this.fillColor = cfg.fillColor;
+    this.fill = cfg.fill;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
     this.clip = cfg.clip;
     validateFilledConfig(this);
@@ -1211,8 +1243,8 @@ export class FilledCircle {
   public set lineColor(v: string | undefined) { this._lineColor = v; validateFilledConfig(this); }
   /** Line color */
   private _lineColor?: string;
-  /** Fill color */
-  fillColor?: string;
+  /** Fill color, or a gradient */
+  fill?: string | JLGradient;
   /** An offset between the FilledCircle's center and the RigidBody's center */
   offset: JLOffset;
 
@@ -1229,20 +1261,20 @@ export class FilledCircle {
    * @param cfg.radius     Radius of the circle
    * @param cfg.lineWidth  Width of the border
    * @param cfg.lineColor  Color for the border
-   * @param cfg.fillColor  Color to fill the circle
+   * @param cfg.fill       Color to fill the circle, or a gradient to fill it with
    * @param cfg.z          An optional z index in the range [-4,4]
    * @param cfg.clip       An optional rectangle, in meters, to clip the drawing
    *                       to
    * @param cfg.offset     An offset between the component's center and its
    *                       RigidBody's center (optional)
    */
-  public constructor(cfg: { radius: number, lineWidth?: number, lineColor?: string, fillColor?: string, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
+  public constructor(cfg: { radius: number, lineWidth?: number, lineColor?: string, fill?: string | JLGradient, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     this.radius = cfg.radius;
     this.width = this.height = 2 * this.radius;
     this.z = cfg.z ? cfg.z : 0;
     this._lineWidth = cfg.lineWidth;
     this._lineColor = cfg.lineColor;
-    this.fillColor = cfg.fillColor;
+    this.fill = cfg.fill;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
     this.clip = cfg.clip;
     validateFilledConfig(this);
@@ -1319,8 +1351,8 @@ export class FilledPolygon {
   public set lineColor(v: string | undefined) { this._lineColor = v; validateFilledConfig(this); }
   /** Line color */
   private _lineColor?: string;
-  /** Fill color */
-  fillColor?: string;
+  /** Fill color, or a gradient */
+  fill?: string | JLGradient;
   /** An offset between the FilledPolygon's center and the RigidBody's center */
   offset: JLOffset;
 
@@ -1337,14 +1369,14 @@ export class FilledPolygon {
    * @param cfg.vertices   The vertex points, relative to the center.
    * @param cfg.lineWidth  Width of the border
    * @param cfg.lineColor  Color for the border
-   * @param cfg.fillColor  Color to fill the box
+   * @param cfg.fill       Color to fill the box, or a gradient to fill it with
    * @param cfg.z          An optional z index in the range [-4,4]
    * @param cfg.clip       An optional rectangle, in meters, to clip the drawing
    *                       to
    * @param cfg.offset     An offset between the component's center and its
    *                       RigidBody's center (optional)
    */
-  constructor(cfg: { vertices: JLPoint[], lineWidth?: number, lineColor?: string, fillColor?: string, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
+  constructor(cfg: { vertices: JLPoint[], lineWidth?: number, lineColor?: string, fill?: string | JLGradient, z?: ZIndex, offset?: JLOffset, clip?: JLRect }) {
     for (let v of cfg.vertices)
       this.vertices.push({ x: v.x, y: v.y });
     let minX = this.vertices[0].x;
@@ -1362,7 +1394,7 @@ export class FilledPolygon {
     this.z = cfg.z ? cfg.z : 0;
     this._lineWidth = cfg.lineWidth;
     this._lineColor = cfg.lineColor;
-    this.fillColor = cfg.fillColor;
+    this.fill = cfg.fill;
     this.offset = cfg.offset ?? { dx: 0, dy: 0 };
     this.clip = cfg.clip;
     validateFilledConfig(this);

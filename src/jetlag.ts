@@ -55,6 +55,7 @@ export { JLOffset } from './jetlag/Components/Appearance';
 export { JLPoint } from './jetlag/Components/Appearance';
 export { JLDimensions } from './jetlag/Components/Appearance';
 export { JLRect } from './jetlag/Components/Appearance';
+export { JLGradient } from './jetlag/Components/Appearance';
 export { MusicComponent, MusicLayers } from './jetlag/Components/Music';
 export { AnimationState } from './jetlag/Components/StateManager';
 export { AnimationSequence } from './jetlag/Components/Appearance';

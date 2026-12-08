@@ -35,7 +35,7 @@ function builder() {
 
   // Make a "hero" who moves via keyboard control and appears as a circle
   let hero = new Actor({
-    appearance: new FilledCircle({ radius: .5, fillColor: "#ff0000", lineWidth: .04, lineColor: "#00ff00" }),
+    appearance: new FilledCircle({ radius: .5, fill: "#ff0000", lineWidth: .04, lineColor: "#00ff00" }),
     rigidBody: new CircleBody({ cx: 5, cy: 2, radius: .5 }, { dynamic: true }),
     behaviors: new PlayerControlBehavior(),
   });
@@ -43,14 +43,14 @@ function builder() {
   // Make an obstacle that is a rectangle
   new Actor({
     rigidBody: new BoxBody({ cx: 3, cy: 4, width: 1, height: 1 }),
-    appearance: new FilledBox({ width: 1, height: 1, fillColor: "#ff0000", lineWidth: .04, lineColor: "#00ff00" }),
+    appearance: new FilledBox({ width: 1, height: 1, fill: "#ff0000", lineWidth: .04, lineColor: "#00ff00" }),
     behaviors: new SolidBehavior(),
   });
 
   // Make an obstacle that is a polygon
   new Actor({
     rigidBody: new PolygonBody({ cx: 10, cy: 5, vertices: [{ x: 0, y: -.5 }, { x: .5, y: 0 }, { x: 0, y: .5 }, { x: -1, y: 0 }] }),
-    appearance: new FilledPolygon({ vertices: [{ x: 0, y: -.5 }, { x: .5, y: 0 }, { x: 0, y: .5 }, { x: -1, y: 0 }], fillColor: "#ff0000", lineWidth: .04, lineColor: "#00ff00" }),
+    appearance: new FilledPolygon({ vertices: [{ x: 0, y: -.5 }, { x: .5, y: 0 }, { x: 0, y: .5 }, { x: -1, y: 0 }], fill: "#ff0000", lineWidth: .04, lineColor: "#00ff00" }),
     behaviors: new SolidBehavior(),
   });
 
