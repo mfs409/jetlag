@@ -7,7 +7,7 @@
 //
 // The script takes any of the following commands:
 //
-//   {init, create, serve, build, zip, clean, create-server, help}
+//   {init, create, fetch, serve, build, zip, clean, create-server, help}
 //
 // For more information, see the help function.
 //
@@ -31,6 +31,17 @@ function help() {
                    template.  Prompts for [name] if none given.
     serve [name]   Serve a project in development mode, rebuilding and
                    live-reloading the browser whenever the code changes.
+    fetch tutorial <game> [name]
+    fetch <url> [name]
+                   Copy a game into src/<name>/, from the JetLag book
+                   (\`fetch tutorial 02/showcase\`) or from the address of a
+                   .jetlag file.
+                   Options:
+                     --force (replace an existing project, after saving it in 
+                             .jetlag-backups/)
+                     --dry-run
+                     --yes (don't ask first)
+                     --base <url> (a different address for the book)
     check          Run TypeScript's type checker (no output files) on all of
                    the code
 
@@ -430,16 +441,364 @@ function createServer(dir) {
   console.log(`  - Read ${path.join(dir, "README.md")}, especially before putting it on the internet`);
 }
 
+/** Where the book is published.  `--base` overrides it */
+const BOOK_URL = "https://mfs409.github.io/jetlag-tutorials";
+
+/** The only manifest format that `fetch` understands */
+const MANIFEST_FORMAT = 1;
+
+/** Print an error and stop */
+function fail(message) {
+  console.error(chalk.red(`\n  ✗ ${message}\n`));
+  process.exit(1);
+}
+
+/**
+ * Check that a path from a manifest is a plain relative path, so a manifest can
+ * only ever write inside the new project
+ *
+ * @param p The path
+ *
+ * @returns The path
+ */
+function safeRelative(p) {
+  if (typeof p !== "string" || p === "" || p.startsWith("/") || p.includes("\\") || p.includes(":") || p.split("/").some((s) => s === ".." || s === "." || s === "")) {
+    fail(`The manifest has a path that isn't safe to write: ${JSON.stringify(p)}`);
+  }
+  return p;
+}
+
+/**
+ * Fetch a URL
+ *
+ * @param url    The address
+ * @param origin The only site that may answer (a redirect elsewhere is refused)
+ *
+ * @returns The response, or `undefined` if the server says 404
+ */
+async function fetchOrMissing(url, origin) {
+  let res;
+  try {
+    res = await fetch(url);
+  } catch (e) {
+    return fail(`Couldn't reach ${url}\n    (${e.cause?.code ?? e.message}).  Are you online?`);
+  }
+  // A redirect to another site is the same as asking another site
+  if (new URL(res.url).origin !== origin) return fail(`${url} sent us to ${res.url}, which is a different site.  Not fetching from it.`);
+  if (res.status === 404) return undefined;
+  if (!res.ok) return fail(`${url} answered ${res.status} ${res.statusText}`);
+  return res;
+}
+
+/**
+ * Compare "major.minor.patch" strings
+ *
+ * @returns Negative if a < b, 0 if they're equal, positive if a > b
+ */
+function compareVersions(a, b) {
+  const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = b.split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  return 0;
+}
+
+/**
+ * Work out where the manifest is
+ *
+ * @param source   "tutorial" or a URL
+ * @param location For "tutorial", where the game is in the book ("02/showcase",
+ *                 or "02/showcase/showcase.jetlag"); otherwise nothing
+ * @param base     The address of the book
+ *
+ * @returns The manifest's candidate URLs, in the order to try them
+ */
+function manifestUrls(source, location, base) {
+  if (source !== "tutorial") {
+    let url;
+    try { url = new URL(source); } catch { return fail(`'${source}' isn't a URL.  Use \`tutorial <game>\` for a game from the book, e.g. \`npm run fetch tutorial 02/showcase\`.`); }
+    const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return fail("Only https:// addresses can be fetched.");
+    if (!url.pathname.endsWith(".jetlag")) return fail("That address should end in .jetlag");
+    return [url.href];
+  }
+  if (!location) return fail("Say which game to fetch, e.g. `npm run fetch tutorial 02/showcase`.");
+  location = location.replace(/^\/+|\/+$/g, "");
+  if (location.endsWith(".jetlag")) return [`${base}/${safeRelative(location)}`];
+  safeRelative(location);
+  // "02/showcase" can mean 02/showcase.jetlag (a single file) or 02/showcase/showcase.jetlag
+  return [`${base}/${location}.jetlag`, `${base}/${location}/${path.posix.basename(location)}.jetlag`];
+}
+
+/**
+ * Find a manifest and check that it is one this version of `fetch` can use.
+ * A manifest is a `.jetlag` file, which is JSON:
+ *
+ *     { "format": 1,
+ *       "entry": "showcase.ts",
+ *       "minEngineVersion": "3.0.0",
+ *       "files": ["helpers.ts", "common.ts", "showcase.ts", "assets/font.ttf"] }
+ *
+ * Every path in it is relative to the manifest, and is also where the file goes
+ * inside the new project.  A manifest with `"kind": "server"` has no `entry`.
+ *
+ * @param candidates  The addresses it might be at, in the order to try them
+ *
+ * @returns The manifest, where it was found, and the one site that may answer
+ */
+async function readManifest(candidates) {
+  const origin = new URL(candidates[0]).origin;
+  for (const c of candidates) {
+    const res = await fetchOrMissing(c, origin);
+    if (!res) continue;
+    let manifest;
+    try { manifest = await res.json(); } catch { return fail(`${c} isn't a manifest (it isn't JSON).`); }
+    if (manifest.format !== MANIFEST_FORMAT) return fail(`This game needs a newer \`fetch\` (its manifest is format ${manifest.format}, and this one understands format ${MANIFEST_FORMAT}).  Update jetlag2d, and try again.`);
+    // A manifest with no `kind` is a game
+    const kind = manifest.kind ?? "game";
+    if (kind !== "game" && kind !== "server") return fail(`This manifest is for something called '${kind}', which this \`fetch\` doesn't know how to fetch.  Update jetlag2d, and try again.`);
+    if (!Array.isArray(manifest.files)) return fail("The manifest isn't well formed.");
+    const files = manifest.files.map(safeRelative);
+    if (new Set(files).size !== files.length) return fail("The manifest lists a file twice.");
+    return { manifest, kind, files, url: new URL(c), origin };
+  }
+  return fail(`There's nothing to fetch at ${candidates[0]}`);
+}
+
+/**
+ * Check that a project name is one that can be a folder name
+ *
+ * @param name The name
+ */
+function checkName(name) {
+  if (!/^[A-Za-z0-9_-]+$/.test(name)) fail(`'${name}' isn't a valid project name.  Use only letters, numbers, '_', and '-'.`);
+}
+
+/** Stop unless this is inside a workspace */
+function requireWorkspace() {
+  if (!fs.existsSync(path.join(root, "package.json"))) fail("This isn't inside a JetLag workspace (there's no package.json).  Run `npx jetlag2d init my-games` first.");
+}
+
+/**
+ * Warn (don't stop) if this engine is older than the manifest says the code
+ * needs
+ *
+ * @param manifest The manifest
+ */
+function warnIfEngineIsOld(manifest) {
+  const installed = JSON.parse(fs.readFileSync(path.join(engineRoot, "package.json"), "utf8")).version;
+  if (typeof manifest.minEngineVersion === "string" && compareVersions(installed, manifest.minEngineVersion) < 0) {
+    console.warn(chalk.yellow(`\n  ! This game was written for jetlag2d ${manifest.minEngineVersion} or newer, and you have ${installed}.\n    It might not build.  \`npm install jetlag2d@latest\` will update it.`));
+  }
+}
+
+/**
+ * Anything that isn't the book gets confirmed first, because it's code that
+ * will be run
+ *
+ * @param found   What `readManifest` found
+ * @param report  The paths that would be written, for the list
+ * @param trusted True if this is the book
+ * @param options The command's options
+ */
+async function confirmUnlessTrusted(found, report, trusted, options) {
+  if (trusted || options.dryRun || options.yes) return;
+  console.log(`\nThis will copy ${found.files.length} files from ${found.url.origin}, which is not the JetLag book, into your workspace:\n${report.map((r) => `  ${r}`).join("\n")}`);
+  console.log(`\nIt's code that you'll be running.  Only continue if you trust ${found.url.host}.`);
+  if (!process.stdin.isTTY) return fail("Can't ask, because this isn't a terminal.  Use --yes to go ahead.");
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question("\nContinue? [y/N] ");
+  rl.close();
+  if (!/^y(es)?$/i.test(answer.trim())) fail("Cancelled.  Nothing was written.");
+}
+
+/**
+ * Download every file in a manifest, before anything is written
+ *
+ * @param found What `readManifest` found
+ *
+ * @returns The files, as `{ rel, data }`
+ */
+async function downloadAll(found) {
+  return Promise.all(found.files.map(async (rel) => {
+    const url = new URL(rel, found.url);
+    if (url.origin !== found.url.origin) return fail(`${rel} isn't on the manifest's own site.`);
+    const res = await fetchOrMissing(url.href, found.origin);
+    if (!res) return fail(`${url.href} is missing.  The game may be out of date, or being updated.  Try again in a few minutes.`);
+    return { rel, data: Buffer.from(await res.arrayBuffer()) };
+  }));
+}
+
+/**
+ * Make room for a project: if the folder exists, `--force` moves it to
+ * `.jetlag-backups/`, and otherwise it's an error
+ *
+ * @param dest    The folder that the project will go in
+ * @param shown   The folder's name, for messages
+ * @param options The command's options
+ */
+function makeRoom(dest, shown, options) {
+  if (!fs.existsSync(dest)) return;
+  if (!options.force) {
+    fail(`${shown} already exists.  Pick another name (add it to the end of the command), or use --force to replace it.\n    (--force saves the old folder in .jetlag-backups/ first.)`);
+  }
+}
+
+/**
+ * Move an existing project out of the way, to `.jetlag-backups/`
+ *
+ * @param dest  The folder
+ * @param shown The folder's name, for messages
+ * @param name  The project's name
+ */
+function backUp(dest, shown, name) {
+  if (!fs.existsSync(dest)) return;
+  const backup = path.join(root, ".jetlag-backups", `${name}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
+  fs.mkdirSync(path.dirname(backup), { recursive: true });
+  fs.renameSync(dest, backup);
+  console.log(chalk.green(`  ✓ Moved the old ${shown} to ${path.relative(root, backup)}/`));
+}
+
+/**
+ * Write a file, making its folder first
+ *
+ * @param to   Where it goes
+ * @param data What is in it
+ */
+function writeFile(to, data) {
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.writeFileSync(to, data);
+}
+
+/**
+ * Copy a game into `src/<name>/`, the way `create` makes one: `<name>.ts`,
+ * `<name>.html`, and `assets/`.  The entry file is renamed `<name>.ts`.
+ *
+ * @param found     What `readManifest` found
+ * @param name      The project's name, or undefined to use the entry's
+ * @param isTutorial True if this is from the book
+ * @param options   The command's options
+ */
+async function fetchGame(found, name, isTutorial, options) {
+  const { manifest, files } = found;
+  if (typeof manifest.entry !== "string" || !manifest.entry.endsWith(".ts")) return fail("The manifest isn't well formed.");
+  const entry = safeRelative(manifest.entry);
+  if (!files.includes(entry)) return fail("The manifest doesn't list its own entry file.");
+  name ??= path.posix.basename(entry, ".ts");
+  checkName(name);
+  // The entry point is renamed to match the project, so nothing else can already have that name
+  if (files.includes(`${name}.ts`) && `${name}.ts` !== entry) return fail(`This game already has a file called ${name}.ts, so it can't be the project's name.  Choose another name.`);
+  // The .html is made here, and the book never ships one, so a manifest can't supply it either
+  if (files.includes(`${name}.html`)) return fail(`This game has a file called ${name}.html, which is the page that's made for it.  Choose another name.`);
+
+  requireWorkspace();
+  const shown = `src/${name}/`;
+  const dest = path.join(srcFolder, name);
+  makeRoom(dest, shown, options);
+  warnIfEngineIsOld(manifest);
+  const report = [...files.map((f) => `src/${name}/${f === entry ? `${name}.ts` : f}`), `src/${name}/${name}.html`];
+  await confirmUnlessTrusted(found, report, isTutorial, options);
+  const downloaded = await downloadAll(found);
+
+  // The .html is made the way `create` makes it
+  const html = fs.readFileSync(path.join(templateFolder, "game.html"), "utf8").replace('src="./game.js"', `src="./${name}.js"`);
+  if (options.dryRun) {
+    console.log(`\nDry run: would write\n${report.map((r) => `  ${r}`).join("\n")}\n`);
+    return;
+  }
+  backUp(dest, shown, name);
+  for (const { rel, data } of downloaded) writeFile(path.join(dest, rel === entry ? `${name}.ts` : rel), data);
+  writeFile(path.join(dest, `${name}.html`), html);
+  // Every project has an assets folder, even when it's empty (as `create` makes it)
+  if (!files.some((f) => f.startsWith("assets/"))) writeFile(path.join(dest, "assets", ".gitkeep"), "");
+
+  console.log(chalk.green(`\n  ✓ Created ${shown}`) + `\n${report.map((r) => `      ${r}`).join("\n")}`);
+  console.log(`\nNext steps:\n  - Run ${chalk.green(`npm run serve ${name}`)} to play it\n  - Edit src/${name}/${name}.ts to change it\n`);
+}
+
+/**
+ * Copy a server into `./<name>/`, next to `src/`, the way `create-server` makes
+ * one.  A server is a stand-alone folder, with its own `package.json`.  Nothing
+ * is installed or run: it's code you'll be running, with its own dependencies.
+ *
+ * @param found     What `readManifest` found
+ * @param name      The folder's name, or undefined to use the manifest's
+ * @param isTutorial True if this is from the book
+ * @param options   The command's options
+ */
+async function fetchServer(found, name, isTutorial, options) {
+  const { files } = found;
+  if (!files.includes("package.json")) return fail("The manifest for a server needs to list its package.json.");
+  name ??= path.posix.basename(found.url.pathname, ".jetlag");
+  checkName(name);
+  if (["src", "dist", "node_modules"].includes(name)) return fail(`'${name}' is a folder that the workspace already uses.  Choose another name for the server (add it to the end of the command).`);
+
+  requireWorkspace();
+  const shown = `${name}/`;
+  const dest = path.join(root, name);
+  makeRoom(dest, shown, options);
+  // A server's .gitignore is called _gitignore on the web, because dotfiles don't always survive hosting
+  const target = (rel) => (path.posix.basename(rel) === "_gitignore" ? path.posix.join(path.posix.dirname(rel), ".gitignore").replace(/^\.\//, "") : rel);
+  const report = files.map((f) => `${name}/${target(f)}`);
+  await confirmUnlessTrusted(found, report, isTutorial, options);
+  const downloaded = await downloadAll(found);
+
+  if (options.dryRun) {
+    console.log(`\nDry run: would write\n${report.map((r) => `  ${r}`).join("\n")}\n`);
+    return;
+  }
+  backUp(dest, shown, name);
+  for (const { rel, data } of downloaded) writeFile(path.join(dest, target(rel)), data);
+
+  console.log(chalk.green(`\n  ✓ Created ${shown}`) + `\n${report.map((r) => `      ${r}`).join("\n")}`);
+  console.log(`\nNext steps:\n  - Run ${chalk.green(`cd ${name} && npm install && npm start`)} (this server has its own package.json, separate from your games)\n  - Read what's in ${name}/ before putting it on the internet\n  - Come back to your games with \`cd ..\`\n`);
+}
+
+/**
+ * Copy a project (a game, or a server) into the workspace.  What it is comes
+ * from its manifest, so the same command works for both.
+ *
+ * Safety:
+ * - Files come only from the manifest's own web site, and a redirect to
+ *   another site is refused
+ * - Paths can't be absolute, or contain `..`, so nothing is written outside the
+ *   new project
+ * - Nothing is run or installed
+ * - Everything is downloaded before anything is written
+ * - Anything that isn't the book asks for confirmation first (`--yes` skips it)
+ *
+ * @param args    The words after `fetch`: `tutorial <game> [name]` or `<url> [name]`
+ * @param options { base, force, dryRun, yes }
+ */
+async function fetchProject(args, options = {}) {
+  const [source, ...rest] = args;
+  if (!source) return fail("Say what to fetch: `npm run fetch tutorial 02/showcase`, or `npm run fetch <url of a .jetlag file>`.");
+  const isTutorial = source === "tutorial";
+  const location = isTutorial ? rest.shift() : undefined;
+  const name = rest.shift();
+  const base = (options.base ?? BOOK_URL).replace(/\/+$/, "");
+  const found = await readManifest(manifestUrls(source, location, base));
+  if (found.kind === "server") await fetchServer(found, name, isTutorial, options);
+  else await fetchGame(found, name, isTutorial, options);
+}
+
 /**
  * Dispatch to the appropriate code based on the request given as a command
  * line argument.
  *
  * @param command The requested command
- * @param arg     The (optional, command-dependent) argument after it
+ * @param args    The (optional, command-dependent) arguments after it.  Words
+ *                that start with `--` are options (only `fetch` has any).
  */
-async function main(command, arg) {
+async function main(command, args) {
+  const options = { force: args.includes("--force"), dryRun: args.includes("--dry-run"), yes: args.includes("--yes") };
+  const baseAt = args.indexOf("--base");
+  if (baseAt >= 0) options.base = args[baseAt + 1];
+  const words = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--base");
+  const arg = words[0];
   if (command === "create") {
     await create(arg);
+  } else if (command === "fetch") {
+    await fetchProject(words, options);
   } else if (command === "serve") {
     await serve(arg);
   } else if (command === "build") {
@@ -464,4 +823,4 @@ async function main(command, arg) {
 }
 
 // Run the requested operation
-await main(process.argv[2], process.argv[3]);
+await main(process.argv[2], process.argv.slice(3));
