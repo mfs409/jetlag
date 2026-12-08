@@ -1,28 +1,15 @@
 import { Actor } from "../Entities/Actor";
 import { Scene } from "../Entities/Scene";
 import { Stage } from "../Stage";
+import Hammer from "hammerjs";
 
-/** A touch that moves farther than this many pixels is a pan, not a tap */
-const PAN_THRESHOLD = 10;
-/** A tap must stay within this many pixels of where it began */
-const TAP_DISTANCE = 9;
-/** A tap must be over in less than this many milliseconds */
-const TAP_TIME = 250;
-/** A swipe must cover more than this many pixels */
-const SWIPE_THRESHOLD = 10;
-/** A swipe must be faster than this, in pixels per millisecond */
-const SWIPE_VELOCITY = 0.3;
-
-/**
- * GestureDevice routes gesture events (taps, pans, swipes, and touches) to a
- * Stage
- */
+/** GestureDevice routes gesture events (as defined by hammerjs) to a Stage */
 export class GestureDevice {
   /**
    * The DOM element that receives gesture events
    *
-   * NB:  We always have a game with a single div that fills the screen, so
-   *      this is kind of trivial.
+   * NB:  hammerjs needs this, but since we always have a game with a single div
+   *      that fills the screen, it's kind of trivial.
    */
   private elt: HTMLElement;
 
@@ -33,8 +20,10 @@ export class GestureDevice {
   private mouseHoverActors = new Set<Actor>();
 
   /**
-   * Pointer events are page-relative, and the game needs canvas-relative
-   * coordinates.  This helper converts.
+   * There's a small issue in hammer.js, where swipe handlers aren't
+   * canvas-relative, but page-relative.  This helper unifies all systems that
+   * need to work with canvas-relative coordinates but might get page-relative
+   * coordinates.
    *
    * @param clientX The x coordinate on the page
    * @param clientY The y coordinate on the page
@@ -46,8 +35,8 @@ export class GestureDevice {
   }
 
   /**
-   * Create the device from the name of an HTML element (typically a DIV) that
-   * should begin receiving gestures, by attaching handlers to it.
+   * Create the device by providing the name of an HTML element (typically
+   * a DIV) that should begin receiving gestures.
    *
    * @param domId The Id of the DOM element that will receive gesture events
    * @param stage The stage that should receive the events
@@ -65,7 +54,7 @@ export class GestureDevice {
     let mouseFunc = (ev: MouseEvent) => {
       let world_coords = stage.world.camera.screenToMeters(this.canvasCoords(ev.clientX, ev.clientY));
       let hud_coords = stage.hud.camera.screenToMeters(this.canvasCoords(ev.clientX, ev.clientY));
-      // If we have an overlay scene right now, let it handle the hover
+      // If we have an overlay scene right now, let it handle the tap
       if (stage.overlay) {
         let overlay_coords = stage.overlay.camera.screenToMeters(this.canvasCoords(ev.clientX, ev.clientY));
         this.mouseHover(stage.overlay, overlay_coords);
@@ -83,116 +72,86 @@ export class GestureDevice {
     this.elt.onmouseover = mouseFunc;
     this.elt.onmousemove = mouseFunc;
 
-    // Gestures come from the browser's pointer events (mouse, touch and pen all
-    // look alike).  The thresholds below are the ones that hammerjs used, so
-    // games feel the same as they did before.
+    // Set up handlers for all the Hammer events
+    let hammer = new Hammer(this.elt);
+    hammer.on("tap", (ev: HammerInput) => {
+      let e = ev.srcEvent as PointerEvent;
+      let overlay_coords = stage.overlay?.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      let world_coords = stage.world.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      let hud_coords = stage.hud.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      // Log the coordinates, to aid in debugging
+      stage.console.log("World Touch: (" + world_coords.x + ", " + world_coords.y + ")");
+      stage.console.log("HUD Touch: (" + hud_coords.x + ", " + hud_coords.y + ")");
+      // If we have an overlay scene right now, let it handle the tap
+      if (stage.overlay) {
+        this.tap(stage.overlay, overlay_coords!);
+      }
+      // Handle in hud or world
+      else if (this.gestureHudFirst) {
+        if (this.tap(stage.hud, hud_coords)) return;
+        this.tap(stage.world, world_coords);
+      } else {
+        if (this.tap(stage.world, world_coords)) return;
+        this.tap(stage.hud, hud_coords);
+      }
+    });
+
+    hammer.get("pan").set({ direction: Hammer.DIRECTION_ALL });
+    hammer.on("panstart", (ev: HammerInput) => {
+      let e = ev.srcEvent as PointerEvent;
+      let overlay_coords = stage.overlay?.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      let hud_coords = stage.hud.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      if (stage.overlay) this.panStart(stage.overlay, overlay_coords!);
+      else this.panStart(stage.hud, hud_coords);
+    });
+    hammer.on("panmove", (ev: HammerInput) => {
+      let e = ev.srcEvent as PointerEvent;
+      let overlay_coords = stage.overlay?.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      let hud_coords = stage.hud.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      if (stage.overlay) this.panMove(stage.overlay, overlay_coords!);
+      else this.panMove(stage.hud, hud_coords);
+    });
+    hammer.on("panend", (ev: HammerInput) => {
+      let e = ev.srcEvent as PointerEvent;
+      let overlay_coords = stage.overlay?.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      let hud_coords = stage.hud.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      if (stage.overlay) this.panStop(stage.overlay, overlay_coords!);
+      else this.panStop(stage.hud, hud_coords);
+    });
+    hammer.on("pancancel", (ev: HammerInput) => {
+      let e = ev.srcEvent as PointerEvent;
+      let overlay_coords = stage.overlay?.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      let hud_coords = stage.hud.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      if (stage.overlay) this.panStop(stage.overlay, overlay_coords!);
+      else this.panStop(stage.hud, hud_coords);
+    });
+
+    // this gets us 'downpress' and 'release'.  See "input events" on
+    // http://hammerjs.github.io/api/
+    hammer.on("hammer.input", (ev: HammerInput) => {
+      let e = ev.srcEvent as PointerEvent;
+      let overlay_coords = stage.overlay?.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      let hud_coords = stage.hud.camera.screenToMeters(this.canvasCoords(e.clientX, e.clientY));
+      if (ev.eventType == 1) {
+        if (stage.overlay) this.touchDown(stage.overlay, overlay_coords!);
+        else this.touchDown(stage.hud, hud_coords);
+      } else if (ev.eventType == 4) {
+        if (stage.overlay) this.touchUp(stage.overlay, overlay_coords!);
+        else this.touchUp(stage.hud, hud_coords);
+      }
+    });
+
+    // NB:  swipe also registers pans, so you probably don't want swipe and pan
+    //      at the same time.
     //
-    // We only follow one pointer, the first to touch the screen.  Left clicks
-    // only, for a mouse.
-    //
-    // `touch-action: none` tells touch screens that the game, not the page,
-    // gets the finger's movement (otherwise the page scrolls and zooms).
-    this.elt.style.touchAction = "none";
-    this.elt.style.userSelect = "none";
-    this.elt.style.setProperty("-webkit-tap-highlight-color", "transparent");
-
-    /**
-     * Where on the screen (page coordinates), and when, did the touch begin?
-     */
-    let start: { x: number, y: number, time: number } | undefined;
-    /** Which pointer are we following? */
-    let pointerId = -1;
-    /**
-     * The farthest, in pixels, that the pointer has been from where it started
-     */
-    let farthest = 0;
-    /** Has the touch turned into a pan? */
-    let panning = false;
-
-    /** Convert a pointer event into coordinates in each of the scenes */
-    const coords = (e: PointerEvent) => {
-      const c = this.canvasCoords(e.clientX, e.clientY);
-      return {
-        overlay: stage.overlay?.camera.screenToMeters(c),
-        hud: stage.hud.camera.screenToMeters(c),
-        world: stage.world.camera.screenToMeters(c),
-      };
-    };
-
-    this.elt.addEventListener("pointerdown", (e: PointerEvent) => {
-      if (start || (e.pointerType === "mouse" && e.button !== 0)) return;
-      pointerId = e.pointerId;
-      start = { x: e.clientX, y: e.clientY, time: e.timeStamp };
-      farthest = 0;
-      panning = false;
-      // keep getting events if the pointer leaves the canvas
-      this.elt.setPointerCapture(e.pointerId);
-      const c = coords(e);
-      if (stage.overlay) this.touchDown(stage.overlay, c.overlay!);
-      else this.touchDown(stage.hud, c.hud);
+    // NB:  This could be split into swipeup, swipeleft, swiperight, swipedown,
+    //      but that's probably not worth it.
+    hammer.on("swipe", (ev: HammerInput) => {
+      let start_coord = stage.hud.camera.screenToMeters(this.canvasCoords(ev.center.x - ev.deltaX, ev.center.y - ev.deltaY));
+      let end_coord = stage.hud.camera.screenToMeters(this.canvasCoords(ev.center.x, ev.center.y));
+      this.swipe(stage.hud, start_coord, end_coord, ev.deltaTime);
     });
-
-    this.elt.addEventListener("pointermove", (e: PointerEvent) => {
-      if (!start || e.pointerId !== pointerId) return;
-      const dist = Math.hypot(e.clientX - start.x, e.clientY - start.y);
-      farthest = Math.max(farthest, dist);
-      const c = coords(e);
-      if (!panning && dist > PAN_THRESHOLD) {
-        panning = true;
-        if (stage.overlay) this.panStart(stage.overlay, c.overlay!);
-        else this.panStart(stage.hud, c.hud);
-      } else if (panning) {
-        if (stage.overlay) this.panMove(stage.overlay, c.overlay!);
-        else this.panMove(stage.hud, c.hud);
-      }
-    });
-
-    this.elt.addEventListener("pointerup", (e: PointerEvent) => {
-      if (!start || e.pointerId !== pointerId) return;
-      const began = start;
-      start = undefined;
-      const c = coords(e);
-      // release
-      if (stage.overlay) this.touchUp(stage.overlay, c.overlay!);
-      else this.touchUp(stage.hud, c.hud);
-      // end of a pan
-      if (panning) {
-        if (stage.overlay) this.panStop(stage.overlay, c.overlay!);
-        else this.panStop(stage.hud, c.hud);
-      }
-      // a swipe is a pan that was fast enough
-      const dx = e.clientX - began.x, dy = e.clientY - began.y, time = e.timeStamp - began.time;
-      if (Math.hypot(dx, dy) > SWIPE_THRESHOLD && time > 0 && Math.max(Math.abs(dx), Math.abs(dy)) / time > SWIPE_VELOCITY) {
-        const startCoord = stage.hud.camera.screenToMeters(this.canvasCoords(began.x, began.y));
-        this.swipe(stage.hud, startCoord, c.hud, time);
-      }
-      // a tap is a short, quick touch (this is not a pan or a swipe)
-      if (!panning && farthest < TAP_DISTANCE && time < TAP_TIME) {
-        // Log the coordinates, to aid in debugging
-        stage.console.log("World Touch: (" + c.world.x + ", " + c.world.y + ")");
-        stage.console.log("HUD Touch: (" + c.hud.x + ", " + c.hud.y + ")");
-        if (stage.overlay) {
-          this.tap(stage.overlay, c.overlay!);
-        } else if (this.gestureHudFirst) {
-          if (this.tap(stage.hud, c.hud)) return;
-          this.tap(stage.world, c.world);
-        } else {
-          if (this.tap(stage.world, c.world)) return;
-          this.tap(stage.hud, c.hud);
-        }
-      }
-    });
-
-    // The system took the pointer (a call, an alert, the browser's own gesture)
-    this.elt.addEventListener("pointercancel", (e: PointerEvent) => {
-      if (!start || e.pointerId !== pointerId) return;
-      start = undefined;
-      if (panning) {
-        const c = coords(e);
-        if (stage.overlay) this.panStop(stage.overlay, c.overlay!);
-        else this.panStop(stage.hud, c.hud);
-      }
-    });
+    hammer.get("swipe").set({ direction: Hammer.DIRECTION_ALL });
   }
 
   /** Reset the gesture system to its default state */

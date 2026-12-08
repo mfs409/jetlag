@@ -1,4 +1,4 @@
-import { BodyType, CircleShape, PhysicsBody, PhysicsFixture, PhysicsJoint, PhysicsShape, PolygonShape, Transform, Vec2 } from "../Systems/Physics";
+import { b2Body, b2BodyType, b2CircleShape, b2DistanceJoint, b2DistanceJointDef, b2Fixture, b2LinearStiffness, b2PolygonShape, b2RevoluteJointDef, b2Shape, b2Transform, b2Vec2, b2WeldJointDef } from "@box2d/core";
 import { stage } from "../Stage";
 import { DebugSprite } from "../Services/ImageLibrary";
 import { Actor, actorFromBody } from "../Entities/Actor";
@@ -149,19 +149,19 @@ abstract class RigidBodyBase {
   public get stickyDistJoint() { return this._stickyDistJoint; }
 
   /** A joint for fusing entities together when one is "sticky" */
-  public set stickyDistJoint(j: PhysicsJoint | undefined) {
+  public set stickyDistJoint(j: b2DistanceJoint | undefined) {
     if (this._stickyDistJoint) this.body.GetWorld().DestroyJoint(this._stickyDistJoint);
     this._stickyDistJoint = j;
   }
 
   /** A joint for fusing entities together when one is "sticky" */
-  private _stickyDistJoint?: PhysicsJoint;
+  private _stickyDistJoint?: b2DistanceJoint;
 
   /** The physics body */
-  public body!: PhysicsBody;
+  public body!: b2Body;
 
   /** The entity's primary fixture */
-  protected mainFixture!: PhysicsFixture;
+  protected mainFixture!: b2Fixture;
 
   /**
    * The entity's primary
@@ -171,10 +171,10 @@ abstract class RigidBodyBase {
   public get primaryFixture() { return this.mainFixture; }
 
   /** A second, sensor-only fixture for proximity behaviors */
-  private _proximityFixture?: PhysicsFixture;
+  private _proximityFixture?: b2Fixture;
 
   /** A third, sensor-only fixture for punching behaviors */
-  private _punchFixture?: PhysicsFixture;
+  private _punchFixture?: b2Fixture;
 
   /** Radius of a circumscribed circle, for culling */
   public radius!: number;
@@ -202,9 +202,9 @@ abstract class RigidBodyBase {
    * @param caller The name of the method that needs a dynamic body, for the warning
    */
   private requireDynamic(caller: string) {
-    if (this.body.GetType() !== BodyType.DYNAMIC) {
+    if (this.body.GetType() !== b2BodyType.b2_dynamicBody) {
       stage.console.log(`Warning: You have called ${caller} on an actor whose body is not dynamic.  Switching to dynamic.\n ${Error().stack}`);
-      this.body.SetType(BodyType.DYNAMIC);
+      this.body.SetType(b2BodyType.b2_dynamicBody);
     }
   }
 
@@ -232,8 +232,25 @@ abstract class RigidBodyBase {
    */
   public addRevoluteJoint(cfg: { anchor: Actor, anchorPoint: { x: number, y: number }, localPoint: { x: number, y: number }, limits?: { lower: number, upper: number }, motor?: { speed: number, torque: number } }) {
     this.requireDynamic("addRevoluteJoint");
+    const def = new b2RevoluteJointDef();
+    def.bodyA = cfg.anchor.rigidBody!.body;
+    def.bodyB = this.body;
+    def.localAnchorA.Set(cfg.anchorPoint.x, cfg.anchorPoint.y);
+    def.localAnchorB.Set(cfg.localPoint.x, cfg.localPoint.y);
     // rotator and anchor don't collide
-    return this.body.GetWorld().CreateRevoluteJoint({ bodyA: cfg.anchor.rigidBody!.body, bodyB: this.body, localAnchorA: cfg.anchorPoint, localAnchorB: cfg.localPoint, limits: cfg.limits, motor: cfg.motor });
+    def.collideConnected = false;
+    def.referenceAngle = 0;
+    if (cfg.limits) {
+      def.enableLimit = true;
+      def.lowerAngle = cfg.limits.lower;
+      def.upperAngle = cfg.limits.upper;
+    }
+    if (cfg.motor) {
+      def.enableMotor = true;
+      def.motorSpeed = cfg.motor.speed;
+      def.maxMotorTorque = cfg.motor.torque;
+    }
+    return this.body.GetWorld().CreateJoint(def);
   }
 
   /**
@@ -251,7 +268,14 @@ abstract class RigidBodyBase {
    */
   public addWeldJoint(cfg: { other: Actor, otherPoint: { x: number, y: number }, localPoint: { x: number, y: number }, angle: number }) {
     this.requireDynamic("addWeldJoint");
-    return this.body.GetWorld().CreateWeldJoint({ bodyA: cfg.other.rigidBody!.body, bodyB: this.body, localAnchorA: cfg.otherPoint, localAnchorB: cfg.localPoint, referenceAngle: cfg.angle });
+    let w = new b2WeldJointDef();
+    w.bodyA = cfg.other.rigidBody!.body;
+    w.bodyB = this.body;
+    w.localAnchorA.Set(cfg.otherPoint.x, cfg.otherPoint.y);
+    w.localAnchorB.Set(cfg.localPoint.x, cfg.localPoint.y);
+    w.referenceAngle = cfg.angle;
+    w.collideConnected = false;
+    return this.body.GetWorld().CreateJoint(w);
   }
 
   /**
@@ -276,12 +300,31 @@ abstract class RigidBodyBase {
    */
   public addDistanceJoint(cfg: { anchor: Actor, anchorPoint: { x: number, y: number }, localPoint: { x: number, y: number }, frequencyHz?: number, dampingRatio?: number }) {
     this.requireDynamic("addDistanceJoint");
-    // NB: The joint keeps the two anchors as far apart as they are right now, not some default
-    //     length, so that creating it doesn't yank the two actors toward each other.  A frequency
-    //     of 0 makes a rigid joint, and anything else makes a spring.
-    const anchorBody = cfg.anchor.rigidBody!.body;
-    const length = Vec2.Distance(anchorBody.GetWorldPoint(cfg.anchorPoint), this.body.GetWorldPoint(cfg.localPoint));
-    return this.body.GetWorld().CreateDistanceJoint({ bodyA: anchorBody, bodyB: this.body, localAnchorA: cfg.anchorPoint, localAnchorB: cfg.localPoint, length, frequencyHz: cfg.frequencyHz ?? 4, dampingRatio: cfg.dampingRatio ?? 1 });
+    // set up a joint so the entity can't move too far
+    let mDistJointDef = new b2DistanceJointDef();
+    mDistJointDef.bodyA = cfg.anchor.rigidBody!.body;
+    mDistJointDef.bodyB = this.body;
+    mDistJointDef.localAnchorA.Set(cfg.anchorPoint.x, cfg.anchorPoint.y);
+    mDistJointDef.localAnchorB.Set(cfg.localPoint.x, cfg.localPoint.y);
+    mDistJointDef.collideConnected = false;
+    // NB: `stiffness`/`damping` are raw spring constants, not something you
+    //     should set directly -- their effect depends on the mass of the two
+    //     bodies (the same stiffness that barely holds a heavy body would
+    //     make a light one oscillate wildly).  b2LinearStiffness computes
+    //     them properly from a frequency + damping ratio and the two
+    //     bodies' actual masses.
+    b2LinearStiffness(mDistJointDef, cfg.frequencyHz ?? 4, cfg.dampingRatio ?? 1, mDistJointDef.bodyA, mDistJointDef.bodyB);
+    // NB: b2DistanceJointDef defaults `length` to 1, regardless of how far
+    //     apart the anchors actually are.  Combined with a nonzero
+    //     stiffness, that would make the joint actively pull/push the two
+    //     entities toward being exactly 1 meter apart the instant it's
+    //     created, instead of preserving their actual starting distance --
+    //     so we compute the real distance between the two world-space
+    //     anchor points and use that instead.
+    const worldAnchorA = cfg.anchor.rigidBody!.body.GetWorldPoint(cfg.anchorPoint, new b2Vec2());
+    const worldAnchorB = this.body.GetWorldPoint(cfg.localPoint, new b2Vec2());
+    mDistJointDef.length = b2Vec2.Distance(worldAnchorA, worldAnchorB);
+    return this.body.GetWorld().CreateJoint(mDistJointDef);
   }
 
   /**
@@ -343,7 +386,7 @@ abstract class RigidBodyBase {
    *
    * @param oldFix The fixture that `mainFixture` is replacing
    */
-  protected finishResize(oldFix: PhysicsFixture) {
+  protected finishResize(oldFix: b2Fixture) {
     this.setPhysics({ density: oldFix.GetDensity(), elasticity: oldFix.GetRestitution(), friction: oldFix.GetFriction() });
     if (oldFix.IsSensor()) this.collisionsEnabled = false;
     this.body.DestroyFixture(oldFix);
@@ -353,7 +396,7 @@ abstract class RigidBodyBase {
   protected pendingScale = 1;
 
   /** Make the shape that matches this body's current size (and `pendingScale`) */
-  protected abstract makeShape(): PhysicsShape;
+  protected abstract makeShape(): b2Shape;
 
   /** Note that `resize()` was called: the size has changed, but the fixture is rebuilt once, before the next step */
   protected queueRebuild(scale: number) {
@@ -403,7 +446,7 @@ abstract class RigidBodyBase {
    * `undefined` if it has none.
    */
   public get proximityRadius() {
-    return this._proximityFixture ? (this._proximityFixture.GetShape() as CircleShape).radius : undefined;
+    return this._proximityFixture ? (this._proximityFixture.GetShape() as b2CircleShape).m_radius : undefined;
   }
 
   /**
@@ -429,8 +472,8 @@ abstract class RigidBodyBase {
       this.proximityDebug = undefined;
     }
     if (radius !== undefined) {
-      let shape = new CircleShape();
-      shape.radius = radius;
+      let shape = new b2CircleShape();
+      shape.m_radius = radius;
       this._proximityFixture = this.body.CreateFixture({ shape, isSensor: true, density: 0 });
       // CreateFixture does not wake the body, and Box2D skips contact
       // updates (even for sensors) when both bodies in a pair are asleep.
@@ -463,9 +506,9 @@ abstract class RigidBodyBase {
    */
   public enablePunch(cfg: { offsetX: number, offsetY: number, radius: number }) {
     this.disablePunch();
-    let shape = new CircleShape();
-    shape.center.Set(cfg.offsetX, cfg.offsetY);
-    shape.radius = cfg.radius;
+    let shape = new b2CircleShape();
+    shape.m_p.Set(cfg.offsetX, cfg.offsetY);
+    shape.m_radius = cfg.radius;
     this._punchFixture = this.body.CreateFixture({ shape, isSensor: true, density: 0 });
     // NB: Need to SetAwake, because createFixture does not wake the body, and
     // Box2D skips contact updates (even for sensors) when both bodies in a pair
@@ -490,12 +533,12 @@ abstract class RigidBodyBase {
    */
   public get bodyType(): "static" | "kinematic" | "dynamic" {
     const t = this.body.GetType();
-    return t === BodyType.DYNAMIC ? "dynamic" : t === BodyType.KINEMATIC ? "kinematic" : "static";
+    return t === b2BodyType.b2_dynamicBody ? "dynamic" : t === b2BodyType.b2_kinematicBody ? "kinematic" : "static";
   }
 
   /** Change the type of this body */
   public set bodyType(type: "static" | "kinematic" | "dynamic") {
-    this.body.SetType(type === "dynamic" ? BodyType.DYNAMIC : type === "kinematic" ? BodyType.KINEMATIC : BodyType.STATIC);
+    this.body.SetType(type === "dynamic" ? b2BodyType.b2_dynamicBody : type === "kinematic" ? b2BodyType.b2_kinematicBody : b2BodyType.b2_staticBody);
   }
 
   /** The current rotation of the entity, in radians */
@@ -504,12 +547,12 @@ abstract class RigidBodyBase {
   /** The current rotation of the entity, in radians */
   public set rotation(rotation: number) {
     this.breakStickyJoints();
-    let transform = new Transform().SetPositionAngle(this.body.GetPosition(), rotation);
+    let transform = new b2Transform().SetPositionAngle(this.body.GetPosition(), rotation);
     this.body.SetTransform(transform);
   }
 
   /** Return the center of the entity */
-  public getCenter(): { x: number, y: number } { return this.body.GetPosition(); }
+  public getCenter() { return this.body.GetPosition(); }
 
   /**
    * Change the position of an entity
@@ -519,8 +562,8 @@ abstract class RigidBodyBase {
    */
   public setCenter(cx: number, cy: number) {
     this.breakStickyJoints();
-    let transform = new Transform();
-    transform.SetPositionAngle(new Vec2(cx, cy), this.body.GetAngle());
+    let transform = new b2Transform();
+    transform.SetPositionAngle(new b2Vec2(cx, cy), this.body.GetAngle());
     this.body.SetTransform(transform);
   }
 
@@ -559,8 +602,8 @@ abstract class RigidBodyBase {
    */
   protected updatePhysics(physicsCfg: PhysicsCfg) {
     // Switch the body to dynamic or kinematic?
-    if (physicsCfg.dynamic) this.body.SetType(BodyType.DYNAMIC);
-    else if (physicsCfg.kinematic) this.body.SetType(BodyType.KINEMATIC);
+    if (physicsCfg.dynamic) this.body.SetType(b2BodyType.b2_dynamicBody);
+    else if (physicsCfg.kinematic) this.body.SetType(b2BodyType.b2_kinematicBody);
 
     // Update density/elasticity/friction?
     if (physicsCfg.density !== undefined && physicsCfg.density != 0)
@@ -595,9 +638,9 @@ abstract class RigidBodyBase {
 
     // Make the entity continuously rotate?
     if (physicsCfg.rotationSpeed !== undefined) {
-      if (this.body.GetType() == BodyType.STATIC) {
+      if (this.body.GetType() == b2BodyType.b2_staticBody) {
         stage.console.log(`Warning: You have assigned a rotationSpeed to an actor whose body is static.  Switching to kinematic.\n ${Error().stack}`);
-        this.body.SetType(BodyType.KINEMATIC);
+        this.body.SetType(b2BodyType.b2_kinematicBody);
       }
       this.body.SetAngularVelocity(physicsCfg.rotationSpeed * 2 * Math.PI);
     }
@@ -611,12 +654,12 @@ abstract class RigidBodyBase {
 
   /** Make the entity stop rotating */
   public clearRotation() {
-    if (this.body.GetType() != BodyType.STATIC)
+    if (this.body.GetType() != b2BodyType.b2_staticBody)
       this.body.SetAngularVelocity(0);
   }
 
   /** Report the current velocity of this body */
-  public getVelocity(): { x: number, y: number } { return this.body.GetLinearVelocity(); }
+  public getVelocity() { return this.body.GetLinearVelocity().Clone(); }
 
   /** The Y velocity of this actor */
   public get yVelocity() { return this.body.GetLinearVelocity().y; }
@@ -647,7 +690,7 @@ abstract class RigidBodyBase {
   public applyForce(x: number, y: number) {
     if (!this.body.IsEnabled()) return;
     this.breakStickyJoints();
-    this.body.ApplyForceToCenter(new Vec2(x, y));
+    this.body.ApplyForceToCenter(new b2Vec2(x, y));
   }
 
   /**
@@ -678,7 +721,7 @@ abstract class RigidBodyBase {
     let x = -this.body.GetLinearVelocity().x;
     let y = -this.body.GetLinearVelocity().y;
     let angle = Math.atan2(y, x) + Math.atan2(-1, 0);
-    let transform = new Transform();
+    let transform = new b2Transform();
     transform.SetPositionAngle(this.body.GetPosition(), angle);
     this.body.SetTransform(transform);
   }
@@ -691,7 +734,7 @@ abstract class RigidBodyBase {
   public increaseRotation(delta: number) {
     let rot = this.body.GetAngle() + delta;
     this.body.SetAngularVelocity(0);
-    let transform = new Transform();
+    let transform = new b2Transform();
     transform.SetPositionAngle(this.body.GetPosition(), rot);
     this.body.SetTransform(transform);
   }
@@ -758,15 +801,15 @@ export class CircleBody extends RigidBodyBase {
   constructor(circleCfg: { cx: number, cy: number, radius: number }, physicsCfg: PhysicsCfg = {}) {
     let scene = physicsCfg.scene ?? stage.world;
     super(scene);
-    let body = scene.physics!.world.CreateBody({ type: BodyType.STATIC, position: { x: circleCfg.cx, y: circleCfg.cy } });
+    let body = scene.physics!.world.CreateBody({ type: b2BodyType.b2_staticBody, position: { x: circleCfg.cx, y: circleCfg.cy } });
     this.body = body;
     this.radius = circleCfg.radius;
     if (stage.config.hitBoxes) this.debug = new DebugSprite();
     this.w = 2 * circleCfg.radius;
     this.h = 2 * circleCfg.radius;
 
-    let shape = new CircleShape();
-    shape.radius = circleCfg.radius;
+    let shape = new b2CircleShape();
+    shape.m_radius = circleCfg.radius;
     this.mainFixture = this.body.CreateFixture({ shape });
     this.setPhysics({ density: 1, elasticity: 0, friction: 0 });
     this.updatePhysics(physicsCfg);
@@ -787,8 +830,8 @@ export class CircleBody extends RigidBodyBase {
 
   /** Make the shape for this body's current size */
   protected makeShape() {
-    let shape = new CircleShape();
-    shape.radius = this.radius;
+    let shape = new b2CircleShape();
+    shape.m_radius = this.radius;
     return shape;
   }
 };
@@ -811,13 +854,13 @@ export class BoxBody extends RigidBodyBase {
   constructor(boxCfg: { cx: number, cy: number, width: number, height: number }, physicsCfg: PhysicsCfg = {}) {
     let scene = physicsCfg.scene ?? stage.world;
     super(scene);
-    let body = scene.physics!.world.CreateBody({ type: BodyType.STATIC, position: { x: boxCfg.cx, y: boxCfg.cy } });
+    let body = scene.physics!.world.CreateBody({ type: b2BodyType.b2_staticBody, position: { x: boxCfg.cx, y: boxCfg.cy } });
     this.body = body;
     this.radius = Math.sqrt(Math.pow(boxCfg.height / 2, 2) + Math.pow(boxCfg.width / 2, 2))
     if (stage.config.hitBoxes) this.debug = new DebugSprite();
     this.w = boxCfg.width;
     this.h = boxCfg.height;
-    let shape = new PolygonShape();
+    let shape = new b2PolygonShape();
     shape.SetAsBox(this.w / 2, this.h / 2);
     this.mainFixture = this.body.CreateFixture({ shape });
     this.setPhysics({ density: 1, elasticity: 0, friction: 0 });
@@ -839,7 +882,7 @@ export class BoxBody extends RigidBodyBase {
 
   /** Make the shape for this body's current size */
   protected makeShape() {
-    let shape = new PolygonShape();
+    let shape = new b2PolygonShape();
     shape.SetAsBox(this.w / 2, this.h / 2);
     return shape;
   }
@@ -852,7 +895,7 @@ export class PolygonBody extends RigidBodyBase {
    *
    * @internal
    */
-  public vertArray: Vec2[] = [];
+  public vertArray: b2Vec2[] = [];
 
   /**
    * Construct a PolygonBody
@@ -870,7 +913,7 @@ export class PolygonBody extends RigidBodyBase {
   constructor(polygonCfg: { cx: number, cy: number, vertices: { x: number, y: number }[] }, physicsCfg: PhysicsCfg = {}) {
     let scene = physicsCfg.scene ?? stage.world;
     super(scene);
-    this.body = scene.physics!.world.CreateBody({ type: BodyType.STATIC, position: { x: polygonCfg.cx, y: polygonCfg.cy } });
+    this.body = scene.physics!.world.CreateBody({ type: b2BodyType.b2_staticBody, position: { x: polygonCfg.cx, y: polygonCfg.cy } });
     // Compute the radius of the circumscribing circle
     let r = 0;
     for (let v of polygonCfg.vertices)
@@ -881,7 +924,7 @@ export class PolygonBody extends RigidBodyBase {
     // maximum x and y distances, for computing the culling dimensions
     let absMaxX = 0, absMaxY = 0;
     for (let i = 0; i < polygonCfg.vertices.length; i++) {
-      this.vertArray[i] = new Vec2(polygonCfg.vertices[i].x, polygonCfg.vertices[i].y);
+      this.vertArray[i] = new b2Vec2(polygonCfg.vertices[i].x, polygonCfg.vertices[i].y);
       absMaxX = Math.max(absMaxX, Math.abs(this.vertArray[i].x))
       absMaxY = Math.max(absMaxY, Math.abs(this.vertArray[i].y))
     }
@@ -889,7 +932,7 @@ export class PolygonBody extends RigidBodyBase {
     this.h = 2 * absMaxY;
 
     this.radius = Math.sqrt(r);
-    let shape = new PolygonShape();
+    let shape = new b2PolygonShape();
     shape.Set(this.vertArray);
     this.mainFixture = this.body.CreateFixture({ shape });
     this.setPhysics({ density: 1, elasticity: 0, friction: 0 });
@@ -903,7 +946,7 @@ export class PolygonBody extends RigidBodyBase {
    *              means "grow", fraction means "shrink".
    */
   public resize(scale: number) {
-    this.vertArray = this.vertArray.map(v => new Vec2(v.x * scale, v.y * scale));
+    this.vertArray = this.vertArray.map(v => new b2Vec2(v.x * scale, v.y * scale));
     this.radius *= scale;
     this.w *= scale;
     this.h *= scale;
@@ -913,9 +956,9 @@ export class PolygonBody extends RigidBodyBase {
   /** Make the shape for this body's current size */
   protected makeShape() {
     // Scale the vertices of the fixture's current shape by everything that is pending
-    let ps = this.mainFixture.GetShape() as PolygonShape;
-    let shape = new PolygonShape();
-    shape.Set(ps.vertices.map(v => new Vec2(v.x * this.pendingScale, v.y * this.pendingScale)));
+    let ps = this.mainFixture.GetShape() as b2PolygonShape;
+    let shape = new b2PolygonShape();
+    shape.Set(ps.m_vertices.map(v => new b2Vec2(v.x * this.pendingScale, v.y * this.pendingScale)));
     return shape;
   }
 };

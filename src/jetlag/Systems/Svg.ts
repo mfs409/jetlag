@@ -1,4 +1,4 @@
-import { Vec2 } from "./Physics";
+import { b2Vec2 } from "@box2d/core";
 import { stage } from "../Stage";
 import { assetBaseUrl } from "../Config";
 
@@ -22,16 +22,16 @@ const enum SvgParseState { READ_FIRST_X = -2, READ_FIRST_Y = -1, READ_X = 0, REA
  */
 export class SvgSystem {
   /** Coordinate of the last point we drew */
-  private last = new Vec2(0, 0);
+  private last = new b2Vec2(0, 0);
 
   /** Coordinate of the first point we drew */
-  private first = new Vec2(0, 0);
+  private first = new b2Vec2(0, 0);
 
   /** Coordinate of the current point being drawn */
-  private curr = new Vec2(0, 0);
+  private curr = new b2Vec2(0, 0);
 
   /** The computed top and left boundaries of the SVG, in pixels */
-  private top_left?: Vec2;
+  private top_left?: b2Vec2;
 
   /** The parser is essentially a finite state machine; this is its state */
   private state: SvgParseState = SvgParseState.READ_X;
@@ -56,7 +56,7 @@ export class SvgSystem {
    * @param actorMaker  A function for building an actor for each line of the
    *                    SVG
    */
-  private constructor(private translate: Vec2, private userStretch: Vec2, private actorMaker: (cx: number, cy: number, width: number, rotation: number) => void) { }
+  private constructor(private translate: b2Vec2, private userStretch: b2Vec2, private actorMaker: (cx: number, cy: number, width: number, rotation: number) => void) { }
 
   /**
    * Process an SVG file and go through all of the "path" elements in the file.
@@ -76,7 +76,7 @@ export class SvgSystem {
    * @param actorMaker  A callback for making each line as an actor
    */
   public static processFile(file: string, x: number, y: number, stretchX: number, stretchY: number, actorMaker: (cx: number, cy: number, width: number, rotation: number) => void) {
-    let svg = new SvgSystem(new Vec2(x, y), new Vec2(stretchX, stretchY), actorMaker);
+    let svg = new SvgSystem(new b2Vec2(x, y), new b2Vec2(stretchX, stretchY), actorMaker);
     // send the request.  On completion, we'll be in onFileLoaded
     let xhr = new XMLHttpRequest();
     xhr.addEventListener("load", (aa: ProgressEvent) => svg.onFileLoaded(aa));
@@ -230,7 +230,7 @@ export class SvgSystem {
    * @param start The point from which the line originates
    * @param stop  The point to which the line extends
    */
-  private reflectAndStretch(start: Vec2, stop: Vec2) {
+  private reflectAndStretch(start: b2Vec2, stop: b2Vec2) {
     let x1 = start.x, x2 = stop.x, y1 = this.first.y - start.y, y2 = this.first.y - stop.y;
     x1 *= this.userStretch.x;
     y1 *= this.userStretch.y;
@@ -246,7 +246,7 @@ export class SvgSystem {
    * @param start The point from which the line originates
    * @param stop  The point to which the line extends
    */
-  private addLine(start: Vec2, stop: Vec2) {
+  private addLine(start: b2Vec2, stop: b2Vec2) {
     let { x1, y1, x2, y2 } = this.reflectAndStretch(start, stop);
     let p1 = this.pixelToMeters(x1, y1);
     let p2 = this.pixelToMeters(x2, y2);
@@ -296,11 +296,11 @@ export class SvgSystem {
    * @param start The point from which the line originates
    * @param stop  The point to which the line extends
    */
-  private updateTL(start: Vec2, stop: Vec2) {
+  private updateTL(start: b2Vec2, stop: b2Vec2) {
     let { x1, y1, x2, y2 } = this.reflectAndStretch(start, stop);
 
     // If this is the first line, we need to initialize our top/left storage
-    if (!this.top_left) this.top_left = new Vec2(x1, y1);
+    if (!this.top_left) this.top_left = new b2Vec2(x1, y1);
 
     // Update our estimates of top/left
     this.top_left.x = Math.min(this.top_left.x, x1, x2);

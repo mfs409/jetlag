@@ -1,4 +1,4 @@
-import { BodyType, Transform, Vec2 } from "../Systems/Physics";
+import { b2BodyType, b2Transform, b2Vec2 } from "@box2d/core";
 import { Actor } from "../Entities/Actor";
 import { stage } from "../Stage";
 import { RigidBodyComponent } from "./RigidBody";
@@ -10,7 +10,7 @@ import { CameraService } from "../Services/Camera";
  */
 export class Path {
   /** The X/Y coordinates of the points in the path */
-  private points: Vec2[] = [];
+  private points: b2Vec2[] = [];
 
   /**
    * Add a new point to a path by giving the coordinates for where the center of
@@ -21,7 +21,7 @@ export class Path {
    * @param y Y value of the new coordinate
    */
   public to(x: number, y: number): Path {
-    this.points.push(new Vec2(x, y));
+    this.points.push(new b2Vec2(x, y));
     return this;
   }
 
@@ -33,9 +33,9 @@ export class Path {
    *
    * @param i The index of the point to return (0-based)
    */
-  public getPoint(i: number): { x: number, y: number } {
+  public getPoint(i: number) {
     let idx = ((i % this.points.length) + this.points.length) % this.points.length;
-    return new Vec2(this.points[idx].x, this.points[idx].y);
+    return new b2Vec2(this.points[idx].x, this.points[idx].y);
   }
 
   /** The number of points in this path */
@@ -63,9 +63,9 @@ export class PathMovement {
   public set rigidBody(body: RigidBodyComponent | undefined) {
     this._rigidBody = body;
     // This cannot be a static body
-    if (this.rigidBody?.body.GetType() == BodyType.STATIC) {
+    if (this.rigidBody?.body.GetType() == b2BodyType.b2_staticBody) {
       stage.console.log(`Warning: You have attached a PathMovement to an actor with a static body.  Switching to kinematic.\n ${Error().stack}`);
-      this.rigidBody.body.SetType(BodyType.KINEMATIC);
+      this.rigidBody.body.SetType(b2BodyType.b2_kinematicBody);
     }
     // A path with <2 points doesn't make sense...
     if (this.path.length < 2) this.halt();
@@ -106,7 +106,7 @@ export class PathMovement {
     }
     else if (this.rigidBody) {
       // Move to the waypoint, then start moving to next
-      let transform = new Transform().SetPositionAngle(this.path.getPoint(waypoint), this._rigidBody!.body.GetAngle());
+      let transform = new b2Transform().SetPositionAngle(this.path.getPoint(waypoint), this._rigidBody!.body.GetAngle());
       this.rigidBody.body.SetTransform(transform);
       if (this.waypointCallback) this.waypointCallback(waypoint); // Run callback for point reached
       this.nextIndex = waypoint + 1;
@@ -129,11 +129,11 @@ export class PathMovement {
 
   /** Start the actor moving toward the next point in the path */
   private aim() {
-    const p = this.path.getPoint(this.nextIndex), c = this.rigidBody!.getCenter();
+    let p = this.path.getPoint(this.nextIndex);
     // convert from the point to a unit vector, then set velocity
-    const dx = p.x - c.x, dy = p.y - c.y, len = Math.hypot(dx, dy);
-    if (len > 0) this.rigidBody!.setVelocity(dx / len * this.velocity, dy / len * this.velocity);
-    else this.rigidBody!.setVelocity(0, 0);
+    p.Subtract(this.rigidBody!.getCenter()).Normalize();
+    p.Scale(this.velocity);
+    this.rigidBody!.setVelocity(p.x, p.y);
   }
 
   /** Update the actor to start moving to the next point in the path */
@@ -174,7 +174,7 @@ export class PathMovement {
   private start() {
     if (!this.rigidBody) return;
     // move to the starting point
-    let transform = new Transform().SetPositionAngle(this.path.getPoint(0), this._rigidBody!.body.GetAngle());
+    let transform = new b2Transform().SetPositionAngle(this.path.getPoint(0), this._rigidBody!.body.GetAngle());
     this.rigidBody.body.SetTransform(transform);
     // set up our next goal, start moving toward it
     this.nextIndex = 1;
@@ -223,9 +223,8 @@ export class PathMovement {
     }
 
     // if we haven't passed the next goal, don't set up a new goal
-    const prev = this.path.getPoint(this.nextIndex - 1), next = this.path.getPoint(this.nextIndex), here = this.rigidBody.getCenter();
-    const total = { x: prev.x - next.x, y: prev.y - next.y };
-    const sofar = { x: prev.x - here.x, y: prev.y - here.y };
+    let total = this.path.getPoint(this.nextIndex - 1).Subtract(this.path.getPoint(this.nextIndex));
+    let sofar = this.path.getPoint(this.nextIndex - 1).Subtract(this.rigidBody.getCenter())
     if (total.x > 0 && total.x > sofar.x) return; // actor right of right goal
     else if (total.x < 0 && total.x < sofar.x) return; // actor left of left goal
     if (total.y > 0 && total.y > sofar.y) return; // actor above down goal
@@ -256,9 +255,9 @@ export class TiltMovement {
   public set rigidBody(body: RigidBodyComponent | undefined) {
     this._rigidBody = body;
     // this must be a dynamic body, so that forces will work on it
-    if (this.rigidBody?.body.GetType() != BodyType.DYNAMIC) {
+    if (this.rigidBody?.body.GetType() != b2BodyType.b2_dynamicBody) {
       stage.console.log(`Warning: You have attached a TiltMovement to an actor whose body is not dynamic.  Switching to dynamic.\n ${Error().stack}`);
-      this.rigidBody?.body.SetType(BodyType.DYNAMIC);
+      this.rigidBody?.body.SetType(b2BodyType.b2_dynamicBody);
     }
   }
   /** The RigidBodyComponent to which this movement is attached */
@@ -283,9 +282,9 @@ export class ChaseMovement {
   public set rigidBody(body: RigidBodyComponent | undefined) {
     this._rigidBody = body;
     // This cannot be a static body
-    if (this.rigidBody?.body.GetType() == BodyType.STATIC) {
+    if (this.rigidBody?.body.GetType() == b2BodyType.b2_staticBody) {
       stage.console.log(`Warning: You have attached a ChaseMovement to an actor with a static body.  Switching to kinematic.\n ${Error().stack}`);
-      this.rigidBody.body.SetType(BodyType.KINEMATIC);
+      this.rigidBody.body.SetType(b2BodyType.b2_kinematicBody);
     }
   }
   /** The RigidBodyComponent to which this movement is attached */
@@ -433,7 +432,7 @@ export class HoverMovement {
     this.hover.Set(this.screenX * pmr, this.screenY * pmr);
     let a = camera.screenToMeters({ x: this.hover.x, y: this.hover.y });
     this.hover.Set(a.x, a.y);
-    let transform = new Transform();
+    let transform = new b2Transform();
     transform.SetPositionAngle(this.hover, this.rigidBody.body.GetAngle());
     this.rigidBody.body.SetTransform(transform);
   }
@@ -461,11 +460,11 @@ export class HoverMovement {
     this.screenX = cfg.screenX;
     this.screenY = cfg.screenY;
     let pmr = stage.pixelMeterRatio;
-    this.hover = new Vec2(cfg.screenX * pmr, cfg.screenY * pmr);
+    this.hover = new b2Vec2(cfg.screenX * pmr, cfg.screenY * pmr);
   }
 
   /** A vector for computing hover placement */
-  private hover?: Vec2;
+  private hover?: b2Vec2;
 }
 
 /**
@@ -481,8 +480,8 @@ export class HoverMovement {
  */
 export function tossFixedDir(actor: Actor, fromX: number, fromY: number, velocityX: number, velocityY: number) {
   // Move the projectile and give it velocity
-  let transform = new Transform();
-  transform.SetPositionAngle(new Vec2(fromX, fromY), 0);
+  let transform = new b2Transform();
+  transform.SetPositionAngle(new b2Vec2(fromX, fromY), 0);
   actor.rigidBody.body.SetTransform(transform);
   actor.rigidBody.setVelocity(velocityX, velocityY);
 }
@@ -517,8 +516,8 @@ export function tossFixedDir(actor: Actor, fromX: number, fromY: number, velocit
  *                            they are tossed?
  */
 export function tossAt(actor: Actor, rangeFromX: number, rangeFromY: number, fromX: number, fromY: number, toX: number, toY: number, offsetX: number, offsetY: number, multiplier: number = 1, fixedVectorVelocity?: number, rotateVectorToss?: boolean) {
-  let transform = new Transform();
-  transform.SetPositionAngle(new Vec2(rangeFromX, rangeFromY), 0);
+  let transform = new b2Transform();
+  transform.SetPositionAngle(new b2Vec2(rangeFromX, rangeFromY), 0);
   actor.rigidBody.body.SetTransform(transform);
 
   // give the projectile velocity
@@ -555,9 +554,9 @@ export class ProjectileMovement {
     this._rigidBody = body;
     // this can't be a static body
     if (!this.rigidBody) return;
-    if (this.rigidBody.body.GetType() == BodyType.STATIC) {
+    if (this.rigidBody.body.GetType() == b2BodyType.b2_staticBody) {
       stage.console.log(`Warning: You have attached a ProjectileMovement to an actor with a static body.  Switching to kinematic.\n ${Error().stack}`);
-      this.rigidBody?.body.SetType(BodyType.KINEMATIC);
+      this.rigidBody?.body.SetType(b2BodyType.b2_kinematicBody);
     }
     this.rigidBody.body.SetBullet(true);
     this.rigidBody.setRotatable(false);

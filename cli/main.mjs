@@ -76,23 +76,13 @@ const root = findWorkspaceRoot();
 const srcFolder = path.join(root, "src");
 
 /**
- * Projects import the engine as "jetlag2d".  In a workspace, that's the
- * installed package, so there's nothing to do.  In the engine's own repo, there
- * is no installed package, so esbuild finds it via this alias instead.
+ * Projects import the engine as "jetlag2d".  In a workspace, that's the installed
+ * package, so there's nothing to do.  In the engine's own repo, there is no
+ * installed package, so esbuild finds it via this alias instead.
  *
  * NB: This mapping is also in tsconfig.json's `paths`, for the type checking.
  */
 const ENGINE_ALIAS = root === engineRoot ? { jetlag2d: path.join(srcFolder, "jetlag.ts") } : {};
-
-/**
- * The physics engine is a WebAssembly file.  Games reach it through this name,
- * and esbuild's file loader copies it next to the game and gives the game its
- * URL.  (The package's "exports" don't allow importing the file by its path,
- * so the alias goes straight to the file.)
- */
-const PHYSICS_ALIAS = {
-  "jetlag2d-physics-wasm": path.join(path.dirname(fileURLToPath(import.meta.resolve("box2d3-wasm/compat"))), "compat", "Box2D.compat.wasm"),
-};
 
 /** The checked-in template a new project is created from */
 const templateFolder = path.join(engineRoot, "templates", "game");
@@ -255,7 +245,7 @@ async function serve(name) {
   const project = await chooseProject("serve", name);
   const ctx = await esbuild.context({
     entryPoints: entryPointsFor(project),
-    alias: { ...ENGINE_ALIAS, ...PHYSICS_ALIAS },
+    alias: ENGINE_ALIAS,
     outdir: srcFolder,
     outbase: srcFolder,
     write: false,
@@ -307,7 +297,7 @@ async function build(name) {
 
   await esbuild.build({
     entryPoints: entryPointsFor(project),
-    alias: { ...ENGINE_ALIAS, ...PHYSICS_ALIAS },
+    alias: ENGINE_ALIAS,
     outdir: deployFolder,
     outbase: path.join(srcFolder, project),
     bundle: true,

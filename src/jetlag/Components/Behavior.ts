@@ -1,4 +1,4 @@
-import { Transform, BodyType } from "../Systems/Physics";
+import { b2Transform, b2BodyType } from "@box2d/core";
 import { Actor } from "../Entities/Actor";
 import { stage } from "../Stage";
 import { DIRECTION, StateEvent } from "./StateManager";
@@ -240,9 +240,9 @@ export abstract class Behavior {
    * @param behaviorName The name to use in the warning message
    */
   protected requireDynamicBody(actor: Actor | undefined, behaviorName: string) {
-    if (actor && actor.rigidBody.body.GetType() !== BodyType.DYNAMIC) {
+    if (actor && actor.rigidBody.body.GetType() !== b2BodyType.b2_dynamicBody) {
       stage.console.log(`Warning: You have attached a ${behaviorName} to an actor whose body is not dynamic.  Switching to dynamic.\n ${Error().stack}`);
-      actor.rigidBody.body.SetType(BodyType.DYNAMIC);
+      actor.rigidBody.body.SetType(b2BodyType.b2_dynamicBody);
     }
   }
 
@@ -403,7 +403,7 @@ export class CrawlBehavior extends Behavior {
     if (!this._actor || !this._actor.rigidBody) return;
     if (this._actor.state.current.crawling) return;
     let body = this._actor.rigidBody.body;
-    let transform = new Transform();
+    let transform = new b2Transform();
     transform.SetPositionAngle(body.GetPosition(), body.GetAngle() + rotate);
     body.SetTransform(transform);
     this._actor.state.changeState(this._actor, StateEvent.CRAWL_Y);
@@ -418,7 +418,7 @@ export class CrawlBehavior extends Behavior {
     if (!this._actor || !this._actor.rigidBody) return;
     if (!this._actor.state.current.crawling) return;
     let body = this._actor.rigidBody.body;
-    let transform = new Transform();
+    let transform = new b2Transform();
     transform.SetPositionAngle(body.GetPosition(), body.GetAngle() - rotate);
     body.SetTransform(transform);
     this._actor.state.changeState(this._actor, StateEvent.CRAWL_N);

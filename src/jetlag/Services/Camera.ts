@@ -1,4 +1,4 @@
-import { Vec2 } from "../Systems/Physics";
+import { b2Vec2 } from "@box2d/core";
 import { Actor } from "../Entities/Actor";
 import { stage } from "../Stage";
 import { SpriteLocation } from "../Devices/Renderer";
@@ -33,13 +33,13 @@ export class CameraService {
   private maxY: number | undefined;
 
   /** The current center point of the camera */
-  private readonly center = new Vec2(0, 0);
+  private readonly center = new b2Vec2(0, 0);
 
   /** The dimensions of the screen, in pixels */
-  private readonly screenDims = new Vec2(0, 0);
+  private readonly screenDims = new b2Vec2(0, 0);
 
   /** The visible dimensions of the screen, in meters */
-  private readonly scaledVisibleRegionDims = new Vec2(0, 0);
+  private readonly scaledVisibleRegionDims = new b2Vec2(0, 0);
 
   /** The Actor that the camera follows, if any */
   private actorToFollow?: Actor;
@@ -48,7 +48,7 @@ export class CameraService {
    * When the camera follows an Actor without centering on it, this gives us the
    * difference between the entity and camera
    */
-  private readonly cameraOffset = new Vec2(0, 0);
+  private readonly cameraOffset = new b2Vec2(0, 0);
 
   /**
    * Camera lag.  0 means no lag.  A positive number (seconds) indicates how
@@ -57,7 +57,7 @@ export class CameraService {
   private lag = 0;
 
   /** Where the camera was centered on the last frame, before any shaking */
-  private readonly preShakeCenter = new Vec2(0, 0);
+  private readonly preShakeCenter = new b2Vec2(0, 0);
 
   /**
    * Has the camera jumped straight to the Actor it follows, since it was last
@@ -69,7 +69,7 @@ export class CameraService {
   private hasSnapped = false;
 
   /** How far the camera is currently thrown off center by a shake */
-  private readonly shakeOffset = new Vec2(0, 0);
+  private readonly shakeOffset = new b2Vec2(0, 0);
 
   /** How many seconds of shaking are left */
   private shakeLeft = 0;

@@ -1,10 +1,10 @@
 import { Application, Container, Graphics, ParticleContainer, Sprite as PixiSprite, Text as PixiText, Filter, ColorSource, } from "pixi.js";
 import { stage } from "../Stage";
-import { AppearanceComponent, FilledBox, FilledCircle, FilledPolygon, FilledRoundedBox, JLOffset, JLRect, MAX_Z_INDEX, MIN_Z_INDEX, ParticleComponent, TextSprite, ZIndex, } from "../Components/Appearance";
+import { AppearanceComponent, FilledBox, FilledCircle, FilledPolygon, FilledRoundedBox, JLRect, MAX_Z_INDEX, MIN_Z_INDEX, ParticleComponent, TextSprite, ZIndex, } from "../Components/Appearance";
 import { RigidBodyComponent, BoxBody, CircleBody, PolygonBody } from "../Components/RigidBody";
 import { CameraService } from "../Services/Camera";
 import { Sprite } from "../Services/ImageLibrary";
-import { CircleShape, JointType, PhysicsShape, PhysicsWorld, Vec2 } from "../Systems/Physics";
+import { b2ChainShape, b2CircleShape, b2EdgeShape, b2Joint, b2JointType, b2PolygonShape, b2Shape, b2ShapeType, b2Vec2, b2World } from "@box2d/core";
 import { FilterComponent } from "../Components/FilterComponent"
 
 /** The location of a sprite */
@@ -237,20 +237,6 @@ class FilterableContainerSet {
     this.zContainers.forEach(c => c.reset());
     this.metaContainer.reset();
   }
-}
-
-/**
- * Turn a vector by an angle.  The screen's y axis points down, so a positive
- * angle turns clockwise, the same way Pixi (and `body.rotation`) does.
- *
- * @param v      The vector, as meters to the right (`dx`) and downward (`dy`)
- * @param angle  How far to turn it, in radians
- *
- * @returns The turned vector
- */
-function turnVector(v: { dx: number, dy: number }, angle: number) {
-  const c = Math.cos(angle), s = Math.sin(angle);
-  return { dx: v.dx * c - v.dy * s, dy: v.dx * s + v.dy * c };
 }
 
 /**
@@ -567,7 +553,7 @@ export class RendererDevice {
    * @param verts The vertices of the polygon
    * @param poly  The PIXI graphics object to (re) use to make the polygon
    */
-  private drawDebugPoly(x: number, y: number, rot: number, s: number, verts: Vec2[], poly: Graphics) {
+  private drawDebugPoly(x: number, y: number, rot: number, s: number, verts: b2Vec2[], poly: Graphics) {
     // For polygons, we need to translate the points (they are 0-relative in
     // Box2d, we need them to be relative to (x,y))
     poly.clear();
@@ -630,29 +616,12 @@ export class RendererDevice {
    * @param body    The rigid body the appearance is anchored to
    * @param offset  The appearance's offset from the body's center
    * @param camera  The camera (and by extension, the world)
-   * @param usePivot Should the offset's pivot be used?  (A particle system turns
-   *                 about its origin, so it doesn't)
    */
-  private screenPos(body: RigidBodyComponent, offset: JLOffset, camera: CameraService, usePivot = true) {
-    // An offset that turns with the body (see JLOffset.rotate) is measured
-    // along the body's axes
-    let { dx, dy } = offset.rotate ? turnVector(offset, body.rotation) : offset;
-    // Count the offset when deciding whether the actor is on the screen, or a
-    // far-off sprite would pop in late
-    let reach = offset.rotate ? Math.hypot(offset.dx, offset.dy) : 0;
-    // A pivot (see JLOffset.pivot) puts a point of the appearance, not its
-    // center, at the offset.  The appearance turns with the body, so the center
-    // is wherever the body's rotation carries it, relative to that point.
-    if (usePivot && offset.pivot) {
-      const t = turnVector(offset.pivot, body.rotation);
-      dx -= t.dx;
-      dy -= t.dy;
-      reach += Math.hypot(offset.pivot.dx, offset.pivot.dy);
-    }
-    if (!camera.inBounds(body.getCenter().x, body.getCenter().y, body.radius + reach)) return undefined;
+  private screenPos(body: RigidBodyComponent, offset: { dx: number, dy: number }, camera: CameraService) {
+    if (!camera.inBounds(body.getCenter().x, body.getCenter().y, body.radius)) return undefined;
     let s = camera.scale;
-    let x = s * (body.getCenter().x + dx - camera.getLeft());
-    let y = s * (body.getCenter().y + dy - camera.getTop());
+    let x = s * (body.getCenter().x + offset.dx - camera.getLeft());
+    let y = s * (body.getCenter().y + offset.dy - camera.getTop());
     return { s, x, y };
   }
 
@@ -770,7 +739,7 @@ export class RendererDevice {
     // WARNING: like addFilledSpriteToFrame, this does not account for the
     // possibility that particles have traveled beyond the anchor's own
     // radius while the anchor itself is off-screen.
-    let pos = this.screenPos(body, appearance.offset, camera, false);
+    let pos = this.screenPos(body, appearance.offset, camera);
     if (!pos) return;
     let { s, x, y } = pos;
     appearance.container.position.set(x, y);
@@ -839,17 +808,17 @@ export class RendererDevice {
     // same body, drawn as their own circles (in distinct colors) since
     // they're not the main shape that the code above already covers.
     if (body.proximityFixture && body.proximityDebug) {
-      const radius = (body.proximityFixture.GetShape() as CircleShape).radius;
+      const radius = (body.proximityFixture.GetShape() as b2CircleShape).m_radius;
       const cx = s * (body.getCenter().x - camera.getLeft());
       const cy = s * (body.getCenter().y - camera.getTop());
       this.drawDebugCircle(cx, cy, radius * s, r, body.proximityDebug.shape, body.proximityDebug.line, 0xffff00);
     }
     if (body.punchFixture && body.punchDebug) {
-      const shape = body.punchFixture.GetShape() as CircleShape;
-      const worldCenter = body.body.GetWorldPoint(shape.center, new Vec2());
+      const shape = body.punchFixture.GetShape() as b2CircleShape;
+      const worldCenter = body.body.GetWorldPoint(shape.m_p, new b2Vec2());
       const cx = s * (worldCenter.x - camera.getLeft());
       const cy = s * (worldCenter.y - camera.getTop());
-      this.drawDebugCircle(cx, cy, shape.radius * s, r, body.punchDebug.shape, body.punchDebug.line, 0xff8800);
+      this.drawDebugCircle(cx, cy, shape.m_radius * s, r, body.punchDebug.shape, body.punchDebug.line, 0xff8800);
     }
 
     // A body can have fixtures beyond the three above, if code added them
@@ -870,7 +839,7 @@ export class RendererDevice {
     const g = body.debug!.extra;
     g.clear();
     let any = false;
-    for (const f of body.body.GetFixtures()) {
+    for (let f = body.body.GetFixtureList(); f; f = f.GetNext()) {
       if (f === body.primaryFixture || f === body.proximityFixture || f === body.punchFixture) continue;
       any = true;
       this.strokeShape(f.GetShape(), body, camera, g, f.IsSensor() ? 0x999999 : 0x00ffff);
@@ -888,22 +857,40 @@ export class RendererDevice {
    * @param g      The Graphics object to draw on
    * @param color  The color for the outline
    */
-  private strokeShape(shape: PhysicsShape, body: RigidBodyComponent, camera: CameraService, g: Graphics, color: number) {
+  private strokeShape(shape: b2Shape, body: RigidBodyComponent, camera: CameraService, g: Graphics, color: number) {
     const s = camera.scale;
-    const tmp = new Vec2();
+    const tmp = new b2Vec2();
     /** Turn a point on the shape into pixels on the screen */
     const toScreen = (p: { x: number, y: number }) => {
       body.body.GetWorldPoint(p, tmp);
       return { x: s * (tmp.x - camera.getLeft()), y: s * (tmp.y - camera.getTop()) };
     };
-    if (shape instanceof CircleShape) {
-      const c = toScreen(shape.center);
-      g.circle(c.x, c.y, shape.radius * s).stroke({ width: 1, color });
-    }
-    else {
-      const pts: number[] = [];
-      for (const p of shape.vertices) { const v = toScreen(p); pts.push(v.x, v.y); }
-      g.poly(pts, true).stroke({ width: 1, color });
+    switch (shape.GetType()) {
+      case b2ShapeType.e_circle: {
+        const circle = shape as b2CircleShape;
+        const c = toScreen(circle.m_p);
+        g.circle(c.x, c.y, circle.m_radius * s).stroke({ width: 1, color });
+        break;
+      }
+      case b2ShapeType.e_polygon: {
+        const poly = shape as b2PolygonShape;
+        const pts: number[] = [];
+        for (let i = 0; i < poly.m_count; i++) { const v = toScreen(poly.m_vertices[i]); pts.push(v.x, v.y); }
+        g.poly(pts, true).stroke({ width: 1, color });
+        break;
+      }
+      case b2ShapeType.e_edge: {
+        const edge = shape as b2EdgeShape;
+        const a = toScreen(edge.m_vertex1), b = toScreen(edge.m_vertex2);
+        g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1, color });
+        break;
+      }
+      case b2ShapeType.e_chain: {
+        const chain = shape as b2ChainShape;
+        chain.m_vertices.forEach((p, i) => { const v = toScreen(p); if (i == 0) g.moveTo(v.x, v.y); else g.lineTo(v.x, v.y); });
+        g.stroke({ width: 1, color });
+        break;
+      }
     }
   }
 
@@ -912,11 +899,13 @@ export class RendererDevice {
    *
    * @param type The kind of joint
    */
-  private jointColor(type: JointType) {
+  private jointColor(type: b2JointType) {
     switch (type) {
-      case JointType.REVOLUTE: return 0xff66cc;
-      case JointType.WELD: return 0xffffff;
-      case JointType.DISTANCE: return 0x66ffcc;
+      case b2JointType.e_revoluteJoint: return 0xff66cc;
+      case b2JointType.e_weldJoint: return 0xffffff;
+      case b2JointType.e_distanceJoint: return 0x66ffcc;
+      case b2JointType.e_prismaticJoint: return 0xffaa44;
+      case b2JointType.e_wheelJoint: return 0x88aaff;
       default: return 0xcccccc;
     }
   }
@@ -932,14 +921,14 @@ export class RendererDevice {
     *
     * @internal
    */
-  public debugDrawJoints(world: PhysicsWorld, camera: CameraService) {
+  public debugDrawJoints(world: b2World, camera: CameraService) {
     if (!this.debug) return;
     const g = this.jointDebug;
     g.clear();
     const s = camera.scale;
-    const a = new Vec2(), b = new Vec2();
+    const a = new b2Vec2(), b = new b2Vec2();
     let any = false;
-    for (const j of world.GetJoints()) {
+    for (let j: b2Joint | null = world.GetJointList(); j; j = j.GetNext()) {
       any = true;
       j.GetAnchorA(a);
       j.GetAnchorB(b);
