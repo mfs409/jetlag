@@ -3,7 +3,7 @@ export { SoundEffectComponent, SoundEffectName } from './jetlag/Components/Sound
 export { Path, PathMovement, TiltMovement, ChaseMovement, HoverMovement, ProjectileMovement, PassThroughMovement, MovementComponent } from './jetlag/Components/Movement';
 export { CollisionExemptions, Behavior, PlayerControlBehavior, JumpBehavior, CrawlBehavior, HealthBehavior, CollectableBehavior, GoalBehavior, HazardBehavior, SolidBehavior, TouchPlateBehavior, ProximityBehavior, ThrowableBehavior, PunchBehavior, PassiveBehavior, CustomBehavior, relativeZone, findBehavior, getBehavior, dispatchCollision, dispatchProximityStart, dispatchProximityEnd, dispatchPunchContact } from './jetlag/Components/Behavior';
 export { IStateObserver, DIRECTION, ActorState, StateEvent, StateManagerComponent, AnimationState } from './jetlag/Components/StateManager';
-export { ZIndex, Z_INDICES, MIN_Z_INDEX, MAX_Z_INDEX, TextSprite, ImageSprite, AnimatedSprite, VideoSprite, FilledBox, FilledRoundedBox, FilledCircle, FilledPolygon, ParticleComponent, AppearanceComponent, getAppearance, JLOffset, JLPoint, JLDimensions, JLRect, AnimationSequence } from './jetlag/Components/Appearance';
+export { ZIndex, Z_INDICES, MIN_Z_INDEX, MAX_Z_INDEX, TextSprite, ImageSprite, AnimatedSprite, VideoSprite, FilledBox, FilledRoundedBox, FilledCircle, FilledPolygon, ParticleComponent, AppearanceComponent, getAppearance, JLOffset, JLPoint, JLDimensions, JLRect, JLGradient, AnimationSequence } from './jetlag/Components/Appearance';
 export { MusicComponent, MusicLayers } from './jetlag/Components/Music';
 export { GestureHandlers, ActorConfig, Actor } from './jetlag/Entities/Actor';
 export { JetLagGameConfig } from './jetlag/Config';
